@@ -69,15 +69,10 @@ Run any mutating command **without arguments on a terminal** and it prompts for 
 
 ## Configuration
 
-The CLI talks to the GoHighLevel production environment by default. The environment variables below are available for authorized development and test environments:
+The CLI talks to the GoHighLevel production environment.
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `GHL_PORTAL_URL` | `https://marketplace.gohighlevel.com` | Developer portal (browser login) |
-| `GHL_API_URL` | `https://backend.leadconnectorhq.com/marketplace` | Marketplace API |
-| `GHL_OAUTH_URL` | `https://backend.leadconnectorhq.com/oauth` | OAuth service (token refresh, scope/webhook catalogs) |
-| `GHL_WORKFLOWS_URL` | `https://backend.leadconnectorhq.com/workflows-marketplace` | Workflow action and trigger configuration service |
-| `GHL_CONVERSATIONS_URL` | `https://backend.leadconnectorhq.com/conversations` | Conversation provider create and update service |
 | `GHL_CONFIG_DIR` | `~/.config/ghl` | Where credentials/config/secrets are stored |
 
 Local workspace files are written atomically. User-editable files use mode 0644; private state files use mode 0600:
