@@ -8,11 +8,12 @@ import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { settingsToolset } from '../../../../src/lib/mcp/tools/settings.js'
 import { listSecrets } from '../../../../src/lib/secrets/ledger.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
-import { connectClient, textOf } from '../../../helpers/mcp-client.js'
+import { type ConfirmingUser, connectClient, textOf } from '../../../helpers/mcp-client.js'
 import { API, OAUTH, portalConfig, routePortal, signIn } from '../../../helpers/portal.js'
 
 let config: CliConfig
 let client: Client
+let user: ConfirmingUser
 const APP_ROUTES = {
   [`GET ${API}/app?skip=0&limit=100`]: {
     apps: [{ _id: 'version-1', appId: 'app-1', name: 'Acme CRM' }],
@@ -24,10 +25,15 @@ const APP_ROUTES = {
 const call = (name: string, args: Record<string, unknown>) =>
   client.callTool({ name, arguments: { appId: 'app-1', ...args } })
 
+async function connect(withUser?: ConfirmingUser): Promise<Client> {
+  return connectClient(createMcpServer({ version: '1.0.0', toolsets: [settingsToolset(config)] }), withUser)
+}
+
 beforeEach(async () => {
   config = await portalConfig()
   await signIn(config)
-  client = await connectClient(createMcpServer({ version: '1.0.0', toolsets: [settingsToolset(config)] }))
+  user = { answer: 'accept', questions: [] }
+  client = await connect(user)
 })
 
 afterEach(async () => {
@@ -53,6 +59,32 @@ describe('manage-client-keys', () => {
     expect(await listSecrets(config.configDir, 'default')).toEqual([
       expect.objectContaining({ reference: 'client-2', value: 'top-secret' })
     ])
+  })
+
+  it('deletes a key only once the user agrees, and never without an answer', async () => {
+    const fetch = routePortal({ ...APP_ROUTES, [`DELETE ${API}/app/secrets/app-1/clientKey/client-1`]: {} })
+    vi.stubGlobal('fetch', fetch)
+
+    user.answer = 'decline'
+    expect(textOf(await call('manage-client-keys', { action: 'delete', keyId: 'client-1' }))).toBe(
+      'DECLINED: The user declined, so the key was not deleted.'
+    )
+    expect(user.questions).toEqual(['Delete client key client-1 of "Acme CRM"? Integrations using it stop working.'])
+    expect(textOf(await call('manage-client-keys', { action: 'delete', keyId: 'missing' }))).toMatch(/^NOT_FOUND: /)
+    expect(user.questions).toHaveLength(1)
+
+    user.answer = 'accept'
+    expect(textOf(await call('manage-client-keys', { action: 'delete', keyId: 'client-1' }))).toBe(
+      'Deleted client key client-1; integrations using it stop working.'
+    )
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1)
+
+    await client.close()
+    client = await connect()
+    expect(textOf(await call('manage-client-keys', { action: 'delete', keyId: 'client-1' }))).toBe(
+      "CONFIRMATION_REQUIRED: This needs the user's direct approval, which this client cannot ask for, so the key was not deleted. The user can run `ghl app keys delete` instead."
+    )
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1)
   })
 
   it('makes a key the default, and asks for the arguments each action needs', async () => {
@@ -91,6 +123,7 @@ describe('update-media', () => {
         'An app workspace now lags behind these media fields; pull-app refreshes it.'
       ].join('\n')
     )
+    expect(user.questions).toEqual(['Delete agency-2.png from "Acme CRM"? Deleted media cannot be restored.'])
     const profiles = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(JSON.parse(String(profiles?.[1]?.body)).previewImageUrls).toEqual([
       'https://cdn.acme.example.com/agency-1.png',
@@ -108,6 +141,18 @@ describe('update-media', () => {
 
     const result = await call('update-media', { remove: ['agency-2.png'], screenshots: [notAnImage] })
     expect(textOf(result)).toMatch(/^FAILED: .*is not a valid readable image/)
+    expect(fetch.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  it('removes nothing without the user answering', async () => {
+    const fetch = routePortal({ ...APP_ROUTES, [`DELETE ${OAUTH}/clients/app-1/files`]: {} })
+    vi.stubGlobal('fetch', fetch)
+    await client.close()
+    client = await connect()
+
+    expect(textOf(await call('update-media', { remove: ['agency-2.png'] }))).toBe(
+      "CONFIRMATION_REQUIRED: This needs the user's direct approval, which this client cannot ask for, so no media was changed. The user can run `ghl app media delete` instead."
+    )
     expect(fetch.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
   })
 

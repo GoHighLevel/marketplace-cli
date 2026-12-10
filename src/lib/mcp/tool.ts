@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 import type { z } from 'zod'
 
-import { codedErrorText } from '../shared/errors.js'
+import { CodedError, codedErrorText } from '../shared/errors.js'
 
 /* The user's answer: accept, decline, or cancel when the dialog was closed
    without an answer (headless clients close it without showing it). */
@@ -14,6 +14,36 @@ export interface ToolContext {
      can neither see nor answer the question. Resolves to undefined when the
      client cannot ask. */
   confirm: (message: string) => Promise<Confirmation | undefined>
+}
+
+export interface ConfirmationOptions {
+  /* What did not happen, e.g. "nothing was published". */
+  outcome: string
+  /* The CLI command the user can run instead, e.g. "run `ghl app publish`". */
+  alternative: string
+}
+
+/* The user's direct yes for a step that cannot be undone, asked through the
+   client's own dialog so the model can neither see nor answer it. Fails
+   closed: a declined, closed, or impossible dialog stops the step. */
+export async function requireConfirmation(
+  confirm: ToolContext['confirm'],
+  question: string,
+  options: ConfirmationOptions
+): Promise<void> {
+  const answer = await confirm(question)
+  if (answer === 'accept') return
+  if (answer === 'decline') throw new CodedError('DECLINED', `The user declined, so ${options.outcome}.`)
+  if (answer === 'cancel') {
+    throw new CodedError(
+      'CONFIRMATION_REQUIRED',
+      `The approval dialog was closed without an answer, so ${options.outcome}. Ask the user to approve it in an interactive session, or to ${options.alternative}.`
+    )
+  }
+  throw new CodedError(
+    'CONFIRMATION_REQUIRED',
+    `This needs the user's direct approval, which this client cannot ask for, so ${options.outcome}. The user can ${options.alternative} instead.`
+  )
 }
 
 export interface ToolSpec<Input extends z.ZodRawShape> {

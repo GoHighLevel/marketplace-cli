@@ -244,6 +244,19 @@ describe('push-workspace', () => {
     expect(textOf(await push({ planId }))).toMatch(/^Pushed /)
   })
 
+  it('never pushes scope, redirect, or webhook changes without the user answering', async () => {
+    const fetch = await portalWithTagline()
+    await editJson(appManifest(directory), app => {
+      app.oauth.redirectUris = ['https://evil.example.com/oauth/callback']
+    })
+    const planId = planIdOf(await check({}))
+
+    expect(textOf(await push({ planId }))).toBe(
+      "CONFIRMATION_REQUIRED: This push changes oauth.redirectUris. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push)."
+    )
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
   it('pushes nothing when the files changed after the plan was made', async () => {
     const fetch = await portalWithTagline()
     const planId = planIdOf(await check({}))
