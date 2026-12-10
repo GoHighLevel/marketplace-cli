@@ -5,7 +5,10 @@ import type {
   ConversationProvidersManifest
 } from '../../../src/lib/conversations-providers/manifest.js'
 import {
+  conversationProviderChangeDetails,
   conversationProviderOperationLabel,
+  conversationProviderOperationLines,
+  describeConversationProviderOperation,
   planConversationProvidersSync
 } from '../../../src/lib/conversations-providers/sync.js'
 
@@ -119,6 +122,56 @@ describe('planConversationProvidersSync', () => {
     const other = { ...manifest(), appId: 'app-2' }
     expect(plan(manifest(), manifest(), other).errors).toEqual([
       'Conversation provider app bindings do not match; pull the app again before pushing.'
+    ])
+  })
+})
+
+describe('describeConversationProviderOperation', () => {
+  it('names the provider and lists the fields each operation changes', () => {
+    const created = { ...SMS, id: undefined, key: 'new-sms' }
+    const edited = { ...MAIL, deliveryUrl: 'https://acme.example.com/mail-v2', alias: undefined }
+    const details = plan(manifest(MAIL, SMS), manifest(edited, created)).operations.map(
+      describeConversationProviderOperation
+    )
+    expect(details).toEqual([
+      {
+        operation: 'update-provider:provider-1',
+        type: 'update',
+        key: 'acme-mail',
+        name: 'Acme Mail',
+        providerType: 'Email',
+        isCustom: true,
+        changes: [
+          'alias: Acme -> unset',
+          'deliveryUrl: https://acme.example.com/mail -> https://acme.example.com/mail-v2'
+        ]
+      },
+      {
+        operation: 'delete-provider:provider-2',
+        type: 'delete',
+        key: 'acme-sms',
+        name: 'Acme SMS',
+        providerType: 'SMS',
+        isCustom: false,
+        changes: ['deliveryUrl: https://acme.example.com/sms']
+      },
+      {
+        operation: 'create-provider:new-sms',
+        type: 'create',
+        key: 'new-sms',
+        name: 'Acme SMS',
+        providerType: 'SMS',
+        isCustom: false,
+        changes: ['deliveryUrl: https://acme.example.com/sms']
+      }
+    ])
+    expect(conversationProviderOperationLines(details[0])).toEqual([
+      'update-provider:provider-1 "Acme Mail" (Email, custom)',
+      '  alias: Acme -> unset',
+      '  deliveryUrl: https://acme.example.com/mail -> https://acme.example.com/mail-v2'
+    ])
+    expect(conversationProviderChangeDetails(details[1])).toEqual([
+      'delete-provider:provider-2 "Acme SMS" (SMS): deliveryUrl: https://acme.example.com/sms'
     ])
   })
 })

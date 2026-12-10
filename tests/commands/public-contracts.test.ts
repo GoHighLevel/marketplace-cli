@@ -554,7 +554,18 @@ describe('public command contracts', () => {
       expect(JSON.parse(dryRun.stdout)).toEqual({
         dryRun: true,
         appId: 'app-1',
-        operations: ['create-provider:acme-mail']
+        operations: ['create-provider:acme-mail'],
+        details: [
+          {
+            operation: 'create-provider:acme-mail',
+            type: 'create',
+            key: 'acme-mail',
+            name: 'Acme Mail',
+            providerType: 'Email',
+            isCustom: true,
+            changes: ['deliveryUrl: https://acme.example.com/mail']
+          }
+        ]
       })
       const push = await runCommand(AppConversationProvidersPush, ['--directory', directory, '--json'])
       expect(JSON.parse(push.stdout).error.message).toMatch(/apply to installed sub-accounts immediately; pass --force/)

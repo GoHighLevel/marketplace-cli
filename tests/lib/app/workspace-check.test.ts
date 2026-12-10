@@ -116,7 +116,11 @@ describe('checkWorkspace conversation providers', () => {
       'billing',
       'app'
     ])
-    expect(compared.modules[2]).toMatchObject({ operations: ['create-provider:acme-sms'], conflicts: [] })
+    expect(compared.modules[2]).toMatchObject({
+      operations: ['create-provider:acme-sms'],
+      changeDetails: ['create-provider:acme-sms "Acme SMS" (SMS): deliveryUrl: https://acme.example.com/sms'],
+      conflicts: []
+    })
     expect(compared.modules[2].remoteError).toBeUndefined()
   })
 

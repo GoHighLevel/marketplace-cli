@@ -14,13 +14,19 @@ import {
   reconcileConversationProvidersAfterPush,
   verifyConversationProviderOperations
 } from './service.js'
-import { conversationProviderOperationLabel } from './sync.js'
+import {
+  type ConversationProviderOperationDetail,
+  conversationProviderOperationLabel,
+  describeConversationProviderOperation
+} from './sync.js'
 import { type ConversationProvidersWorkspaceResult, writeConversationProvidersWorkspace } from './workspace.js'
 
 export interface ConversationProvidersPushPlan {
   context: ConversationProvidersSyncContext
   // API operations in apply order, such as `create-provider:acme-mail`.
   operations: string[]
+  // The same operations with the provider name and every field change, for review before the push.
+  details: ConversationProviderOperationDetail[]
 }
 
 export interface ConversationProvidersPushOutcome {
@@ -37,7 +43,11 @@ export async function planConversationProvidersPush(
   const context = await loadConversationProvidersSyncContext(directory, client)
   const planError = conversationProvidersPlanError(context.plan)
   if (planError) throw planError
-  return { context, operations: context.plan.operations.map(conversationProviderOperationLabel) }
+  return {
+    context,
+    operations: context.plan.operations.map(conversationProviderOperationLabel),
+    details: context.plan.operations.map(describeConversationProviderOperation)
+  }
 }
 
 // Created providers keep the file key they were pushed from.

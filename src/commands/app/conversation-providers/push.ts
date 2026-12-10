@@ -1,12 +1,20 @@
 import { Flags } from '@oclif/core'
 
+import { sanitizeTerminalText } from '../../../lib/api/response.js'
 import {
   applyConversationProvidersPush,
   planConversationProvidersPush
 } from '../../../lib/conversations-providers/push.js'
+import { conversationProviderOperationLines } from '../../../lib/conversations-providers/sync.js'
 import { GhlCommand } from '../../../lib/shared/command.js'
 import { confirm } from '../../../lib/shared/prompts.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
+
+// Lines echo file content, which may carry escape sequences; the indent is ours.
+function printable(line: string): string {
+  const indent = line.length - line.trimStart().length
+  return `${' '.repeat(indent)}${sanitizeTerminalText(line, 1_000)}`
+}
 
 export default class AppConversationProvidersPush extends GhlCommand {
   static description = 'Create, update, and delete conversation providers to match the local files'
@@ -27,24 +35,28 @@ export default class AppConversationProvidersPush extends GhlCommand {
 
   protected async execute(): Promise<unknown> {
     const { flags } = await this.parse(AppConversationProvidersPush)
-    const { context, operations } = await withSpinner(
+    const { context, operations, details } = await withSpinner(
       'Validating and planning conversation provider push...',
       () => planConversationProvidersPush(flags.directory),
       { quiet: this.jsonEnabled() }
     )
+    const lines = details.flatMap(conversationProviderOperationLines).map(line => `  ${printable(line)}`)
     if (flags['dry-run']) {
-      const result = { dryRun: true, appId: context.appId, operations }
+      const result = { dryRun: true, appId: context.appId, operations, details }
       if (this.jsonEnabled()) return result
-      this.log(`Validation passed. API operations: ${operations.join(', ') || 'none'}.`)
+      this.log(`Validation passed. API operations:${lines.length === 0 ? ' none.' : ''}`)
+      for (const line of lines) this.log(line)
       return
     }
     if (operations.length > 0 && !flags.force) {
       if (!process.stdin.isTTY || this.jsonEnabled()) {
         throw new Error(
-          'Conversation provider changes apply to installed sub-accounts immediately; pass --force to push them non-interactively.'
+          'Conversation provider changes apply to installed sub-accounts immediately; pass --force to push them non-interactively:\n' +
+            lines.join('\n')
         )
       }
-      this.log(`API operations: ${operations.join(', ')}`)
+      this.log('API operations:')
+      for (const line of lines) this.log(line)
       const approved = await confirm({
         message: `Apply ${operations.length} conversation provider change(s)? They take effect for installed sub-accounts immediately.`,
         default: false

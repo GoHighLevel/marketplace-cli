@@ -10,7 +10,11 @@ import {
   loadConversationProvidersSyncContext,
   validateLocalConversationProviders
 } from '../conversations-providers/command-context.js'
-import { conversationProviderOperationLabel, planConversationProvidersSync } from '../conversations-providers/sync.js'
+import {
+  conversationProviderChangeDetails,
+  describeConversationProviderOperation,
+  planConversationProvidersSync
+} from '../conversations-providers/sync.js'
 import {
   type ConversationProvidersWorkspace,
   loadConversationProvidersWorkspaceIfPresent
@@ -306,12 +310,14 @@ async function checkConversationProviders(
   const local = emptyCheck('conversationProviders', await withDigest(state, files), workspace.manifest.providers.length)
   return compared(local, client, async signedIn => {
     const { plan } = await loadConversationProvidersSyncContext(directory, signedIn)
+    const details = plan.operations.map(describeConversationProviderOperation)
     return {
       errors: plan.errors,
       localChanges: plan.localChanges,
       portalChanges: plan.remoteChanges,
       conflicts: plan.conflicts,
-      operations: plan.operations.map(conversationProviderOperationLabel)
+      operations: details.map(detail => detail.operation),
+      changeDetails: details.flatMap(conversationProviderChangeDetails)
     }
   })
 }

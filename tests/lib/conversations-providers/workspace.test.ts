@@ -192,11 +192,19 @@ describe('conversation provider push', () => {
     ])
     await writeLocalConversationProviders(directory, manifest({ ...SMS, key: 'renamed-sms', name: 'Renamed' }, MAIL))
 
-    const { context, operations } = await planConversationProvidersPush(directory, portal as unknown as ApiClient)
+    const { context, operations, details } = await planConversationProvidersPush(
+      directory,
+      portal as unknown as ApiClient
+    )
     expect(operations).toEqual([
       'update-provider:provider-1',
       'delete-provider:provider-2',
       'create-provider:acme-mail'
+    ])
+    expect(details.map(detail => [detail.operation, detail.name, detail.changes])).toEqual([
+      ['update-provider:provider-1', 'Renamed', ['name: Acme SMS -> Renamed']],
+      ['delete-provider:provider-2', 'Old SMS', ['deliveryUrl: https://acme.example.com/sms']],
+      ['create-provider:acme-mail', MAIL.name, [`deliveryUrl: ${MAIL.deliveryUrl}`]]
     ])
     const { execution, files } = await applyConversationProvidersPush(context)
 

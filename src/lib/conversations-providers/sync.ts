@@ -182,3 +182,60 @@ export function conversationProviderOperationLabel(operation: ConversationProvid
   if (operation.type === 'create') return `create-provider:${operation.key}`
   return `${operation.type}-provider:${operation.id}`
 }
+
+export interface ConversationProviderOperationDetail {
+  operation: string
+  type: ConversationProviderOperation['type']
+  key: string
+  name: string
+  providerType: string
+  isCustom: boolean
+  // `<field>: <before> -> <after>` for an update; the delivery URL a create adds or a delete drops.
+  changes: string[]
+}
+
+function shown(value: unknown): string {
+  return value === undefined ? 'unset' : String(value)
+}
+
+function fieldChanges(current: ConversationProviderFields, desired: ConversationProviderFields): string[] {
+  const before = current as Record<string, unknown>
+  const after = desired as Record<string, unknown>
+  return changedValuePaths(current, desired).map(field => `${field}: ${shown(before[field])} -> ${shown(after[field])}`)
+}
+
+/* What each planned operation sends to the portal, for the user to review
+   before the push: the provider by name and type, and the fields the
+   operation adds, drops, or redirects. */
+export function describeConversationProviderOperation(
+  operation: ConversationProviderOperation
+): ConversationProviderOperationDetail {
+  const provider = operation.type === 'delete' ? operation.current : operation.desired
+  const changes =
+    operation.type === 'update'
+      ? fieldChanges(providerFields(operation.current), providerFields(operation.desired))
+      : [`deliveryUrl: ${provider.deliveryUrl}`]
+  return {
+    operation: conversationProviderOperationLabel(operation),
+    type: operation.type,
+    key: operation.key,
+    name: provider.name,
+    providerType: provider.type,
+    isCustom: provider.isCustom,
+    changes
+  }
+}
+
+function providerHeading(detail: ConversationProviderOperationDetail): string {
+  return `${detail.operation} "${detail.name}" (${detail.providerType}${detail.isCustom ? ', custom' : ''})`
+}
+
+/* The operation with its changes indented below it. */
+export function conversationProviderOperationLines(detail: ConversationProviderOperationDetail): string[] {
+  return [providerHeading(detail), ...detail.changes.map(change => `  ${change}`)]
+}
+
+/* One line per change, for listings that already name the operations. */
+export function conversationProviderChangeDetails(detail: ConversationProviderOperationDetail): string[] {
+  return detail.changes.map(change => `${providerHeading(detail)}: ${change}`)
+}
