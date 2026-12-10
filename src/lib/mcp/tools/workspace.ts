@@ -30,7 +30,7 @@ import { WORKFLOW_TRIGGERS_RESOURCE } from '../../workflows/triggers/resource.js
 import { WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH } from '../../workflows/triggers/workspace.js'
 import { absolutePath } from '../inputs.js'
 import { portalClient, whenLoggedIn } from '../portal.js'
-import { oneLine } from '../text.js'
+import { oneLine, untrusted, untrustedNote } from '../text.js'
 import { defineTool, textResult, type ToolContext, type Toolset } from '../tool.js'
 
 const MODULE_LABELS: Readonly<Record<WorkspaceModuleName, string>> = {
@@ -262,14 +262,19 @@ function pushText(directory: string, complete: boolean, results: readonly Module
   ].join('\n')
 }
 
+/* The output comes from the action's endpoint or code, which may be
+   attacker controlled, so it is framed as data. */
 function testText(run: WorkflowActionTestRun): string {
   const output = JSON.stringify(run.output) ?? 'undefined'
   const shown = output.length > MAX_TEST_OUTPUT ? `${output.slice(0, MAX_TEST_OUTPUT)}… (truncated)` : output
   const logs = run.consoleLogs.slice(0, MAX_CONSOLE_LINES).map(line => `  ${oneLine(line, 300)}`)
   return [
     `Test passed: action ${run.key} version ${oneLine(run.version, 20)} (${run.type}).`,
-    `Output: ${shown}`,
-    ...(logs.length > 0 ? ['Console:', ...logs] : [])
+    untrustedNote('The test output'),
+    untrusted(
+      `action ${run.key} test run`,
+      [`Output: ${shown}`, ...(logs.length > 0 ? ['Console:', ...logs] : [])].join('\n')
+    )
   ].join('\n')
 }
 
