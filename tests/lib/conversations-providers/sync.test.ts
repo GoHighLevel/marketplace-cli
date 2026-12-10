@@ -175,3 +175,12 @@ describe('describeConversationProviderOperation', () => {
     ])
   })
 })
+
+describe('conversationProviderOperationLines', () => {
+  it('keeps both the old and the new value visible when one is long', () => {
+    const longUrl = `https://acme.example.com/${'a'.repeat(150)}`
+    const result = plan(manifest(MAIL), manifest({ ...MAIL, deliveryUrl: longUrl }))
+    const [detail] = result.operations.map(describeConversationProviderOperation)
+    expect(detail.changes).toEqual([`deliveryUrl: https://acme.example.com/mail -> ${longUrl.slice(0, 100)}…`])
+  })
+})

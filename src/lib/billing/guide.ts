@@ -109,7 +109,7 @@ export function buildBillingGuide(): string {
     '',
     'Dynamic custom meters additionally set `customPriceType` to `dynamic`, provide `minPricePerUnit` and `maxPricePerUnit` on every tier, and provide `pricingPageUrl` on the meter. The default `pricePerUnit` must be inside the configured range.',
     '',
-    'Workflow action and trigger meters must reference a component already registered remotely. Pull the matching component state first and push new actions/triggers before staging a meter; billing validation checks both the local key and the last synchronized component baseline.',
+    "Workflow action, trigger, and conversation provider meters must reference a component already registered remotely; a provider meter's `productId` is the provider `id`. Pull the matching component state first and push new actions, triggers, and providers before staging a meter; billing validation checks a new meter's local key and the last synchronized component baseline. Existing meters are not re-checked, because the portal keeps a meter after its provider is deleted.",
     '',
     'Meter `productType`, `productId`, `direction`, and `customPriceType` are immutable after creation. Usage meters are app-level and can be managed for live apps, matching the developer portal. They are unavailable for template apps or apps using external billing.',
     '',

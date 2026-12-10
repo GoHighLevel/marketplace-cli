@@ -336,7 +336,7 @@ The billing model, external-billing URL, and trial settings remain under `billin
 
 Plans allow up to five features and six total plans (one life-time plan for template apps). After creation, only plan name and features are editable; amounts, duration/type, and free flags are immutable. Meter prices range from 0 through 200 with six-decimal precision. A meter's daily usage limit (`--execution-limit` / `executionLimitPerCycle`) accepts any whole number from 0, where 0 means no daily limit. Dynamic pricing is custom-product-only and requires minimum/default/maximum prices plus a public HTTPS pricing page. See generated `src/billing/HIGHLEVEL_BILLING.md` for every JSON key.
 
-Workflow action, trigger, and conversation provider meters must reference components already registered in the portal; a provider meter's `productId` is the provider's `id`. Pull the matching component state first and push new actions/triggers before staging a meter; billing validation checks its local key and last synchronized remote baseline before creating the meter.
+Workflow action, trigger, and conversation provider meters must reference components already registered in the portal; a provider meter's `productId` is the provider's `id`. Pull the matching component state first and push new actions, triggers, and providers before staging a meter; billing validation checks a new meter's local key and last synchronized remote baseline before creating it. Existing meters are not re-checked, because the portal keeps a meter after its provider is deleted.
 
 The `ghl app pricing` commands remain available for compatibility and mutate the portal directly. New plan workflows should use `ghl app billing` so local JSON and conflict baselines stay authoritative.
 

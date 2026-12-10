@@ -44,7 +44,7 @@ export function buildConversationProvidersGuide(): string {
     '- `ghl app conversation-providers delete <name>`: remove a provider file locally.',
     '- `ghl app conversation-providers validate`: validate the files without authentication or API calls.',
     '- `ghl app conversation-providers diff`: compare the files, the last pull, and the portal, and show the API operations.',
-    '- `ghl app conversation-providers push`: apply the changes, verify them, and rewrite the files with the portal ids.',
+    '- `ghl app conversation-providers push`: list each change with the provider name and the old and new values, ask for confirmation, apply and verify the changes, and rewrite the files with the portal ids. `--dry-run` previews; `--force` skips the prompt in automation.',
     '- `ghl app conversation-providers pull`: replace the files with the portal state. `ghl app pull` also refreshes them.',
     '',
     'Creating a provider needs OAuth set up in `ghl-app.json` (a client key, a redirect URI, and scopes) and `Location` in `listing.userTypes`. The portal refuses to delete a provider that a sub-account is using; installing the app adds its providers to the sub-account, so a provider of an installed app usually cannot be deleted. A refused change stays pending in the files until you push it again or discard it with `ghl app conversation-providers pull --force`.',

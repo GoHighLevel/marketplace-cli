@@ -194,8 +194,14 @@ export interface ConversationProviderOperationDetail {
   changes: string[]
 }
 
+/* Long enough to tell hosts apart, short enough that a change line always
+   shows both the old and the new value in a terminal or a tool result. */
+const SHOWN_LENGTH = 100
+
 function shown(value: unknown): string {
-  return value === undefined ? 'unset' : String(value)
+  if (value === undefined) return 'unset'
+  const text = String(value)
+  return text.length > SHOWN_LENGTH ? `${text.slice(0, SHOWN_LENGTH)}…` : text
 }
 
 function fieldChanges(current: ConversationProviderFields, desired: ConversationProviderFields): string[] {
@@ -214,7 +220,7 @@ export function describeConversationProviderOperation(
   const changes =
     operation.type === 'update'
       ? fieldChanges(providerFields(operation.current), providerFields(operation.desired))
-      : [`deliveryUrl: ${provider.deliveryUrl}`]
+      : [`deliveryUrl: ${shown(provider.deliveryUrl)}`]
   return {
     operation: conversationProviderOperationLabel(operation),
     type: operation.type,
@@ -230,12 +236,12 @@ function providerHeading(detail: ConversationProviderOperationDetail): string {
   return `${detail.operation} "${detail.name}" (${detail.providerType}${detail.isCustom ? ', custom' : ''})`
 }
 
-/* The operation with its changes indented below it. */
+// The operation with its changes indented below it.
 export function conversationProviderOperationLines(detail: ConversationProviderOperationDetail): string[] {
   return [providerHeading(detail), ...detail.changes.map(change => `  ${change}`)]
 }
 
-/* One line per change, for listings that already name the operations. */
+// One line per change, for listings that already name the operations.
 export function conversationProviderChangeDetails(detail: ConversationProviderOperationDetail): string[] {
   return detail.changes.map(change => `${providerHeading(detail)}: ${change}`)
 }
