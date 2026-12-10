@@ -204,6 +204,37 @@ describe('workflow trigger workspaces', () => {
     await expect(loadWorkflowTriggersWorkspace(directory)).rejects.toThrow(/too large.*2 MiB/i)
   })
 
+  it('refuses to write through a symlinked trigger directory or source directory', async () => {
+    const directory = await workspace()
+    const target = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-triggers-target-'))
+    directories.push(target)
+    await fs.chmod(target, 0o700)
+    await fs.mkdir(path.join(directory, 'src', 'modules', 'workflows'), { recursive: true })
+    await fs.symlink(target, path.join(directory, WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH))
+
+    await expect(writeWorkflowTriggersWorkspace(directory, manifest())).rejects.toThrow(/symbolic link/i)
+    expect((await fs.stat(target)).mode & 0o777).toBe(0o700)
+    await expect(fs.readdir(target)).resolves.toEqual([])
+
+    await fs.rm(path.join(directory, 'src'), { recursive: true, force: true })
+    await fs.symlink(target, path.join(directory, 'src'))
+    await expect(writeWorkflowTriggersWorkspace(directory, manifest())).rejects.toThrow(/symbolic link/i)
+    await expect(fs.readdir(target)).resolves.toEqual([])
+  })
+
+  it('sets the mode of a trigger directory it creates and leaves an existing one alone', async () => {
+    const created = await workspace()
+    const result = await writeWorkflowTriggersWorkspace(created, manifest())
+    expect((await fs.stat(result.triggerDirectory)).mode & 0o777).toBe(0o755)
+
+    const existing = await workspace()
+    const triggerDirectory = path.join(existing, WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH)
+    await fs.mkdir(triggerDirectory, { recursive: true })
+    await fs.chmod(triggerDirectory, 0o700)
+    await writeWorkflowTriggersWorkspace(existing, manifest())
+    expect((await fs.stat(triggerDirectory)).mode & 0o777).toBe(0o700)
+  })
+
   it('reports absence without treating a normal app workspace as malformed', async () => {
     const directory = await workspace()
     await expect(loadWorkflowTriggersWorkspaceIfPresent(directory)).resolves.toBeUndefined()

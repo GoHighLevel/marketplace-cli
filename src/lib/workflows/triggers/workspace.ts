@@ -78,6 +78,15 @@ async function stat(target: string): Promise<Awaited<ReturnType<typeof fs.lstat>
   }
 }
 
+async function assertSafeWorkspaceRoot(directory: string): Promise<void> {
+  const directoryStat = await stat(directory)
+  if (!directoryStat) throw new Error(`App workspace "${directory}" does not exist.`)
+  if (directoryStat.isSymbolicLink()) throw new Error(`App workspace "${directory}" cannot be a symbolic link.`)
+  if (!directoryStat.isDirectory()) throw new Error(`App workspace "${directory}" is not a directory.`)
+}
+
+/* Every directory from the workspace root down to the target must be a real
+   directory, so a symlinked `src` or `src/modules` cannot redirect writes. */
 async function assertSafeDirectoryPath(directory: string, relativePath: string): Promise<void> {
   let current = directory
   for (const part of relativePath.split(path.sep)) {
@@ -90,6 +99,7 @@ async function assertSafeDirectoryPath(directory: string, relativePath: string):
 }
 
 async function assertWorkspacePathsSafe(binding: WorkflowTriggersAppBinding): Promise<void> {
+  await assertSafeWorkspaceRoot(binding.directory)
   await requireRegularFile(path.join(binding.directory, APP_MANIFEST_FILENAME), 'App manifest (ghl-app.json)')
   await Promise.all([
     assertSafeDirectoryPath(binding.directory, WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH),
@@ -275,6 +285,15 @@ async function readTriggerManifest(binding: WorkflowTriggersAppBinding): Promise
   }
 }
 
+/* Only a directory this process creates gets its mode set; an existing
+   directory keeps whatever permissions the developer gave it. */
+async function createDirectory(directory: string): Promise<void> {
+  const existing = await stat(directory)
+  if (existing) return
+  await fs.mkdir(directory, { recursive: true, mode: 0o755 })
+  await fs.chmod(directory, 0o755)
+}
+
 function triggerDirectoryFor(binding: WorkflowTriggersAppBinding): string {
   const triggerDirectory = path.join(binding.directory, WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH)
   return triggerDirectory
@@ -286,14 +305,11 @@ async function writeTriggerSources(
   options: WriteWorkflowTriggersWorkspaceOptions = {}
 ): Promise<WorkflowTriggersWorkspaceResult> {
   assertValidManifest(manifest, binding)
-  await assertWorkspaceDocumentationFilesWritable(binding.directory)
+  await Promise.all([assertWorkspacePathsSafe(binding), assertWorkspaceDocumentationFilesWritable(binding.directory)])
   const includeJsonSchema = options.includeJsonSchema !== false
   if (includeJsonSchema) await writeJsonSchemaWorkspace(binding.directory)
   const triggerDirectory = triggerDirectoryFor(binding)
-  if (manifest.triggers.length > 0) {
-    await fs.mkdir(triggerDirectory, { recursive: true, mode: 0o755 })
-    await fs.chmod(triggerDirectory, 0o755)
-  }
+  if (manifest.triggers.length > 0) await createDirectory(triggerDirectory)
   const guideFile = path.join(triggerDirectory, WORKFLOW_TRIGGERS_GUIDE_FILENAME)
   const stateFile = path.join(binding.directory, WORKFLOW_TRIGGERS_STATE_RELATIVE_PATH)
   const expectedFiles = new Set<string>()

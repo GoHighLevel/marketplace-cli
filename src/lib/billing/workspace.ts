@@ -184,6 +184,18 @@ function validateManifests(binding: BillingBinding, subscriptions: unknown, usag
 
 async function assertBillingPathsSafe(binding: BillingBinding): Promise<void> {
   await requireSafeDirectory(binding.directory, 'App workspace')
+  await Promise.all([
+    requireSafeDirectory(
+      path.join(binding.directory, path.dirname(BILLING_DIRECTORY_RELATIVE_PATH)),
+      'Source directory',
+      true
+    ),
+    requireSafeDirectory(
+      path.join(binding.directory, path.dirname(BILLING_STATE_RELATIVE_PATH)),
+      'State directory',
+      true
+    )
+  ])
   const billingDirectory = path.join(binding.directory, BILLING_DIRECTORY_RELATIVE_PATH)
   if (await requireSafeDirectory(billingDirectory, 'Billing directory', true)) {
     const entries = await fs.readdir(billingDirectory, { withFileTypes: true })

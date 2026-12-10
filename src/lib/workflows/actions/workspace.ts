@@ -640,6 +640,15 @@ async function assertWorkspacePathsSafe(binding: WorkflowActionsAppBinding): Pro
   )
 }
 
+/* Only a directory this process creates gets its mode set; an existing
+   directory keeps whatever permissions the developer gave it. */
+async function createDirectory(directory: string): Promise<void> {
+  const existing = await stat(directory)
+  if (existing) return
+  await fs.mkdir(directory, { recursive: true, mode: 0o755 })
+  await fs.chmod(directory, 0o755)
+}
+
 async function sourceDirectories(binding: WorkflowActionsAppBinding): Promise<{
   actionDirectory: string
   codeDirectory: string
@@ -688,14 +697,8 @@ async function writeActionSources(
       codeSources.some(source => source.language === 'typescript' || isWorkflowActionJavaScriptScaffold(source.source)))
   if (actionTypesEnabled) await assertWorkflowActionTypesWorkspaceWritable(binding.directory, manifest)
   if (includeJsonSchema) await writeJsonSchemaWorkspace(binding.directory)
-  if (desired.length > 0) {
-    await fs.mkdir(actionDirectory, { recursive: true, mode: 0o755 })
-    await fs.chmod(actionDirectory, 0o755)
-  }
-  if (codeSources.length > 0) {
-    await fs.mkdir(codeDirectory, { recursive: true, mode: 0o755 })
-    await fs.chmod(codeDirectory, 0o755)
-  }
+  if (desired.length > 0) await createDirectory(actionDirectory)
+  if (codeSources.length > 0) await createDirectory(codeDirectory)
   await Promise.all(codeSources.map((item, index) => writeTextFileAtomic(codeFiles[index], item.source)))
   await Promise.all(desired.map((item, index) => writeJsonFileAtomic(actionFiles[index], item.source.file, 0o644)))
   await Promise.all(
