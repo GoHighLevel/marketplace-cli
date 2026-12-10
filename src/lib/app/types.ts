@@ -33,6 +33,7 @@ const ROOT_TYPE_NAMES: Readonly<Record<JsonSchemaName, string>> = {
   webhooks: 'GhlWebhookManifest',
   'workflow-action': 'GhlWorkflowActionManifest',
   'workflow-trigger': 'GhlWorkflowTriggerManifest',
+  'conversation-provider': 'GhlConversationProviderManifest',
   subscription: 'GhlSubscriptionManifest',
   'usage-based': 'GhlUsageBasedManifest'
 }
@@ -42,6 +43,7 @@ const DEFINITION_PREFIXES: Readonly<Record<JsonSchemaName, string>> = {
   webhooks: 'GhlWebhook',
   'workflow-action': 'GhlWorkflowAction',
   'workflow-trigger': 'GhlWorkflowTrigger',
+  'conversation-provider': 'GhlConversationProvider',
   subscription: 'GhlSubscription',
   'usage-based': 'GhlUsage'
 }

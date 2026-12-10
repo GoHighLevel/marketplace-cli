@@ -132,6 +132,16 @@ function moduleLine(
   return `${label}: ${list(names)}.`
 }
 
+// Providers belong to the app, not a version, so they have no version label.
+function providersLine(providers: AppOverview['providers']): string {
+  const label = 'Conversation providers'
+  if ('error' in providers) return `${label}: unavailable (${clean(providers.error)}).`
+  const names = providers.value.map(
+    provider => `${clean(provider.name, 80)} (${clean(provider.type, 20)}${provider.isCustom ? ', custom' : ''})`
+  )
+  return `${label}: ${list(names)}.`
+}
+
 function missingFields(readiness: PreSubmitValidation): string[] {
   return Object.entries(readiness.mandatoryFields ?? {})
     .filter(([, satisfied]) => !satisfied)
@@ -196,6 +206,7 @@ export function appOverviewText(overview: AppOverview): string {
     ...configurationLines(overview.version),
     moduleLine('Workflow actions', overview.actions),
     moduleLine('Workflow triggers', overview.triggers),
+    providersLine(overview.providers),
     ...readinessLines(overview)
   ].join('\n')
 }

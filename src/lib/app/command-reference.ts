@@ -330,6 +330,46 @@ const COMMAND_GROUPS: CommandGroup[] = [
     ]
   },
   {
+    title: 'Conversation providers',
+    commands: [
+      {
+        command: 'ghl app conversation-providers',
+        description:
+          'List the conversation providers registered for the current workspace or selected app. Supports `--app`, `--directory`, and `--json`.'
+      },
+      {
+        command: 'ghl app conversation-providers pull',
+        description:
+          'Refresh one JSON file per provider under `src/modules/conversations-providers/` and reset the provider conflict baseline. Refuses to overwrite unpushed local edits unless `--force` is passed.'
+      },
+      {
+        command: 'ghl app conversation-providers create',
+        description:
+          'Add a local provider file. Automation passes `--name`, `--type SMS|Email|Call`, and `--delivery-url`; custom providers add `--custom`, `--alias`, `--icon`, and `--always-show`.'
+      },
+      {
+        command: 'ghl app conversation-providers validate',
+        description:
+          'Validate provider files, immutable fields, and the OAuth and user-type prerequisites for creating providers, without calling an API.'
+      },
+      {
+        command: 'ghl app conversation-providers diff',
+        description:
+          'Perform a three-way comparison and show portal conflicts plus the create, update, and delete API plan.'
+      },
+      {
+        command: 'ghl app conversation-providers push',
+        description:
+          'Apply the provider changes, verify them, and write the portal ids into the files. Changes reach installed sub-accounts immediately, so push prompts; automation passes `--force`, and `--dry-run` previews.'
+      },
+      {
+        command: 'ghl app conversation-providers delete [provider]',
+        description:
+          'Stage a deletion by removing the local provider file (by filename or id). `push` deletes it in the portal; the portal refuses while a sub-account uses it.'
+      }
+    ]
+  },
+  {
     title: 'Billing and pricing',
     commands: [
       {
@@ -541,12 +581,15 @@ ${audience}
 - \`src/modules/workflows/actions/HIGHLEVEL_WORKFLOW_ACTIONS.md\` documents action fields, naming, validation, and synchronization when actions exist.
 - \`src/modules/workflows/triggers/<trigger-name>.json\` contains one app-scoped trigger and all of its versions; its \`key\` must match the hyphenated filename.
 - \`src/modules/workflows/triggers/HIGHLEVEL_WORKFLOW_TRIGGERS.md\` documents trigger data, filters, custom variables, callbacks, execution, validation, and synchronization when triggers exist.
+- \`src/modules/conversations-providers/<provider-name>.json\` contains one conversation provider; the filename is local only and the portal assigns \`id\` on the first push.
+- \`src/modules/conversations-providers/HIGHLEVEL_CONVERSATION_PROVIDERS.md\` documents provider fields, immutable fields, prerequisites, and synchronization when providers exist.
 - \`src/billing/subscription.json\` contains marketplace subscription plans and is omitted when there are no plans.
 - \`src/billing/usage-based.json\` contains app-level usage meters and pricing tiers and is omitted when there are no meters.
 - \`src/billing/HIGHLEVEL_BILLING.md\` documents every billing key, conditional rule, immutable field, version restriction, and synchronization step.
 - \`.ghl/state.json\` stores the last-pull baseline for conflict detection and must not be edited manually.
 - \`.ghl/workflow-actions-state.json\` stores the separate action baseline and must not be edited manually.
 - \`.ghl/workflow-triggers-state.json\` stores the separate trigger baseline and must not be edited manually.
+- \`.ghl/conversations-providers-state.json\` stores the separate conversation provider baseline and must not be edited manually.
 - \`.ghl/billing-state.json\` stores app-level plan and meter baselines and must not be edited manually.
 - The developer portal and marketplace API are the source of truth.
 - Client secrets, SSO keys, review credentials, passwords, and other secret values must never be stored in this workspace.
@@ -565,6 +608,7 @@ ${audience}
 - Edit local JSON, run \`ghl app validate\`, inspect \`ghl app diff\`, and then run \`ghl app push\`.
 - For workflow actions, use \`ghl app actions validate\`, optionally exercise one with \`ghl app actions test <key>\`, inspect \`ghl app actions diff\`, and then run \`ghl app actions push\`.
 - For workflow triggers, use \`ghl app triggers validate\`, inspect \`ghl app triggers diff\`, and then run \`ghl app triggers push\`.
+- For conversation providers, use \`ghl app conversation-providers validate\`, inspect \`ghl app conversation-providers diff\`, and then run \`ghl app conversation-providers push\`. Providers belong to the app, not a version: a push changes every installed sub-account immediately, so confirm with the user first.
 - For plans and usage meters, use \`ghl app billing validate\`, inspect \`ghl app billing diff\`, and then run \`ghl app billing push\`.
 - Push validates again, preserves unrelated portal changes, and calls only API sections owning local changes.
 - If the same field changed locally and in the portal, pull first and then reapply the intended local edit.

@@ -112,17 +112,18 @@ export default class AppPull extends GhlCommand {
     }
 
     this.log(`Pulled "${selected.name}" to ${workspace.directory}`)
-    this.log(`  App:      ${workspace.appFile}`)
-    if (workspace.webhookFile) this.log(`  Webhooks: ${workspace.webhookFile}`)
-    if (pulled.workflowActions.actions.length > 0) this.log(`  Actions:  ${workspace.actionDirectory}`)
-    if (pulled.workflowTriggers.triggers.length > 0) this.log(`  Triggers: ${workspace.triggerDirectory}`)
-    if (pulled.billing.subscriptions.plans.length > 0) this.log(`  Plans:    ${workspace.subscriptionFile}`)
-    if (pulled.billing.usage.meters.length > 0) this.log(`  Meters:   ${workspace.usageFile}`)
-    this.log(`  Schemas:  ${path.join(workspace.directory as string, '.ghl', 'schemas')}`)
+    this.log(`  App:       ${workspace.appFile}`)
+    if (workspace.webhookFile) this.log(`  Webhooks:  ${workspace.webhookFile}`)
+    if (pulled.workflowActions.actions.length > 0) this.log(`  Actions:   ${workspace.actionDirectory}`)
+    if (pulled.workflowTriggers.triggers.length > 0) this.log(`  Triggers:  ${workspace.triggerDirectory}`)
+    if (pulled.billing.subscriptions.plans.length > 0) this.log(`  Plans:     ${workspace.subscriptionFile}`)
+    if (pulled.billing.usage.meters.length > 0) this.log(`  Meters:    ${workspace.usageFile}`)
+    if (pulled.conversationProviders.length > 0) this.log(`  Providers: ${workspace.providerDirectory}`)
+    this.log(`  Schemas:   ${path.join(workspace.directory as string, '.ghl', 'schemas')}`)
     if (flags['with-types']) {
       const typescriptConfig = workspace.typescriptConfig as TypeScriptConfigResult
-      this.log(`  Types:    ${workspace.declarationFile}`)
-      this.log(`  TSConfig: ${typescriptConfig.file}`)
+      this.log(`  Types:     ${workspace.declarationFile}`)
+      this.log(`  TSConfig:  ${typescriptConfig.file}`)
     }
     this.log(`Selected version ${selected.versionId}; subsequent commands will target it.`)
   }

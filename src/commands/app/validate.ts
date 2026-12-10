@@ -4,6 +4,8 @@ import { GhlCommand } from '../../lib/shared/command.js'
 import { loadValidatedLocalWorkspace } from '../../lib/app/sync-context.js'
 import { validateLocalBillingIntent } from '../../lib/billing/command-context.js'
 import { loadBillingWorkspaceIfPresent } from '../../lib/billing/workspace.js'
+import { validateLocalConversationProviders } from '../../lib/conversations-providers/command-context.js'
+import { loadConversationProvidersWorkspaceIfPresent } from '../../lib/conversations-providers/workspace.js'
 import { loadAppContext } from '../../lib/app/section-context.js'
 import { withSpinner } from '../../lib/shared/spinner.js'
 import { loadWorkflowActionsWorkspaceIfPresent } from '../../lib/workflows/actions/workspace.js'
@@ -56,10 +58,11 @@ export default class AppValidate extends GhlCommand {
     }
     if (!flags.remote) {
       const workspace = await loadValidatedLocalWorkspace(flags.directory)
-      const [workflowActions, workflowTriggers, billing] = await Promise.all([
+      const [workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
         loadWorkflowActionsWorkspaceIfPresent(flags.directory),
         loadWorkflowTriggersWorkspaceIfPresent(flags.directory),
-        loadBillingWorkspaceIfPresent(flags.directory)
+        loadBillingWorkspaceIfPresent(flags.directory),
+        loadConversationProvidersWorkspaceIfPresent(flags.directory)
       ])
       const triggerErrors = workflowTriggers
         ? workflowTriggerPrerequisiteErrors({
@@ -73,6 +76,10 @@ export default class AppValidate extends GhlCommand {
       if (triggerErrors.length > 0) {
         throw new Error(`Workflow trigger prerequisites are not satisfied:\n- ${triggerErrors.join('\n- ')}`)
       }
+      const providerErrors = conversationProviders ? validateLocalConversationProviders(conversationProviders) : []
+      if (providerErrors.length > 0) {
+        throw new Error(`Conversation provider configuration is invalid:\n- ${providerErrors.join('\n- ')}`)
+      }
       const billingErrors = billing ? await validateLocalBillingIntent(billing) : []
       if (billingErrors.length > 0) {
         throw new Error(`Billing configuration is invalid:\n- ${billingErrors.join('\n- ')}`)
@@ -85,13 +92,15 @@ export default class AppValidate extends GhlCommand {
         workflowTriggers: workflowTriggers?.manifest.triggers.length ?? 0,
         subscriptionPlans: billing?.subscriptions.plans.length ?? 0,
         usageMeters: billing?.usage.meters.length ?? 0,
+        conversationProviders: conversationProviders?.manifest.providers.length ?? 0,
         errors: []
       }
       if (this.jsonEnabled()) return result
       this.log(
         `Local app configuration is valid (${workspace.validation.sections.length} app section(s), ` +
           `${result.workflowActions} workflow action(s), ${result.workflowTriggers} workflow trigger(s), ` +
-          `${result.subscriptionPlans} subscription plan(s), ${result.usageMeters} usage meter(s)).`
+          `${result.subscriptionPlans} subscription plan(s), ${result.usageMeters} usage meter(s), ` +
+          `${result.conversationProviders} conversation provider(s)).`
       )
       return
     }

@@ -8,6 +8,7 @@ import {
   createBillingMeterScaffold
 } from '../../../../lib/billing/manifest.js'
 import { loadBillingWorkspace, writeLocalBillingWorkspace } from '../../../../lib/billing/workspace.js'
+import { loadConversationProvidersWorkspaceIfPresent } from '../../../../lib/conversations-providers/workspace.js'
 import { input, select } from '../../../../lib/shared/prompts.js'
 import { validateHttpsUrl } from '../../../../lib/shared/validation.js'
 import { loadWorkflowActionsWorkspaceIfPresent } from '../../../../lib/workflows/actions/workspace.js'
@@ -125,11 +126,12 @@ export default class AppBillingMeterCreate extends GhlCommand {
           { name: 'Custom product', value: 'custom' as const }
         ]
       }))) as BillingProductType
-    const [actions, triggers] = await Promise.all([
+    const [actions, triggers, providers] = await Promise.all([
       loadWorkflowActionsWorkspaceIfPresent(workspace.directory),
-      loadWorkflowTriggersWorkspaceIfPresent(workspace.directory)
+      loadWorkflowTriggersWorkspaceIfPresent(workspace.directory),
+      loadConversationProvidersWorkspaceIfPresent(workspace.directory)
     ])
-    let productId = flags['product-id']
+    let productId = flags['product-id']?.trim()
     let productName = flags['product-name']
     if (productType === 'workflow_action') {
       const registered = new Set(actions?.state.baseline.actions.map(action => action.key) ?? [])
@@ -167,6 +169,25 @@ export default class AppBillingMeterCreate extends GhlCommand {
       const trigger = definitions.find(item => item.key === productId)
       productName ??= trigger?.versions[0]?.info.name
     }
+    if (productType === 'conversation_provider') {
+      const registered = new Set(providers?.state.baseline.providers.map(provider => provider.id) ?? [])
+      const definitions = providers?.manifest.providers.filter(provider => registered.has(provider.id)) ?? []
+      if (!productId && interactive && definitions.length > 0) {
+        productId = await select({
+          message: 'Conversation provider:',
+          choices: definitions.map(provider => ({
+            name: `${provider.name} (${provider.type}, ${provider.id})`,
+            value: provider.id as string
+          }))
+        })
+      }
+      if (!productId && interactive && definitions.length === 0) {
+        throw new Error(
+          'No pushed conversation providers are available. Run `ghl app conversation-providers push` first.'
+        )
+      }
+      productName ??= definitions.find(item => item.id === productId)?.name
+    }
     if (!productName && interactive) {
       productName = await input({
         message: 'Product name:',
@@ -175,7 +196,9 @@ export default class AppBillingMeterCreate extends GhlCommand {
     }
     if (productType === 'custom' && !productId && productName) productId = customProductId(productName)
     if (!productId) throw new Error('--product-id is required for this product type.')
-    if (!productName) throw new Error('--product-name is required when it cannot be resolved from local workflow JSON.')
+    if (!productName) {
+      throw new Error('--product-name is required when it cannot be resolved from local workflow or provider JSON.')
+    }
     let direction = flags.direction as 'inbound' | 'outbound' | undefined
     if (productType === 'conversation_provider' && !direction && interactive) {
       direction = await select({

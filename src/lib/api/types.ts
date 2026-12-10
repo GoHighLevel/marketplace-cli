@@ -260,3 +260,35 @@ export interface WorkflowActionTestResponse {
   output?: unknown
   consoleLogs?: string[]
 }
+
+export interface ConversationProviderShowChannel {
+  fieldType: string
+  fieldKey?: string
+}
+
+/* A conversation provider as the portal stores it; the portal keeps it on
+   the app, not on an app version. */
+export interface ConversationProvider {
+  _id: string
+  name: string
+  type: string
+  deliveryUrl: string
+  isCustom?: boolean
+  alias?: string
+  icon?: string
+  showChannel?: ConversationProviderShowChannel
+}
+
+export interface ConversationProviderBody {
+  name: string
+  deliveryUrl: string
+  alias?: string
+  icon?: string
+  showChannel?: ConversationProviderShowChannel
+}
+
+export interface ConversationProviderCreateBody extends ConversationProviderBody {
+  type: string
+  isCustom: boolean
+  oAuthClient: string
+}

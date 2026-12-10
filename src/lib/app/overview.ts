@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client.js'
 import type {
   AppVersion,
+  ConversationProvider,
   PreSubmitValidation,
   VersionAnalysis,
   VersionListItem,
@@ -24,6 +25,7 @@ export interface AppOverview {
   versions: VersionListItem[]
   actions: Optional<WorkflowActionSummary[]>
   triggers: Optional<WorkflowTriggerSummary[]>
+  providers: Optional<ConversationProvider[]>
   /* Only for editable (draft or disapproved) versions. */
   readiness?: Optional<PreSubmitValidation>
   analysis?: Optional<VersionAnalysis>
@@ -72,18 +74,19 @@ export function isEditableStatus(status: string | undefined): boolean {
 export async function loadAppOverview(client: ApiClient, config: CliConfig, target: AppTarget): Promise<AppOverview> {
   const selected = await resolveTargetApp(client, config, target)
   const { appId, versionId } = selected
-  const [version, versions, actions, triggers] = await Promise.all([
+  const [version, versions, actions, triggers, providers] = await Promise.all([
     client.getVersion(appId, versionId),
     client.listVersions(appId),
     optional(client.listWorkflowActionSummaries(appId)),
-    optional(client.listWorkflowTriggerSummaries(appId))
+    optional(client.listWorkflowTriggerSummaries(appId)),
+    optional(client.listConversationProviders(appId))
   ])
-  if (!isEditableStatus(version.status)) return { selected, version, versions, actions, triggers }
+  if (!isEditableStatus(version.status)) return { selected, version, versions, actions, triggers, providers }
   const [readiness, analysis] = await Promise.all([
     optional(client.preSubmitValidation(appId, versionId)),
     optional(client.analyzeVersion(appId, versionId))
   ])
-  return { selected, version, versions, actions, triggers, readiness, analysis }
+  return { selected, version, versions, actions, triggers, providers, readiness, analysis }
 }
 
 /* The app (as resolved for `target`) and its current version, ready for a

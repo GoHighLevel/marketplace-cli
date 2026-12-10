@@ -18,7 +18,12 @@ function portal(remote = completeAppVersion()): ApiClient {
 async function onlyApp(): Promise<void> {
   await fs.rm(path.join(directory, 'src', 'modules'), { recursive: true, force: true })
   await fs.rm(path.join(directory, 'src', 'billing'), { recursive: true, force: true })
-  for (const state of ['workflow-actions-state.json', 'workflow-triggers-state.json', 'billing-state.json']) {
+  for (const state of [
+    'workflow-actions-state.json',
+    'workflow-triggers-state.json',
+    'conversations-providers-state.json',
+    'billing-state.json'
+  ]) {
     await fs.rm(path.join(directory, '.ghl', state), { force: true })
   }
 }
@@ -38,6 +43,7 @@ describe('checkWorkspace offline', () => {
     expect(check.modules.map(module => [module.name, module.items, module.errors, module.localChanges])).toEqual([
       ['actions', 0, [], []],
       ['triggers', 0, [], []],
+      ['conversationProviders', 0, [], []],
       ['billing', 0, [], []],
       ['app', undefined, [], []]
     ])
@@ -75,6 +81,54 @@ describe('checkWorkspace offline', () => {
   it('omits modules the workspace does not have', async () => {
     await onlyApp()
     expect((await checkWorkspace({ directory, ...BINDING })).modules.map(module => module.name)).toEqual(['app'])
+  })
+})
+
+describe('checkWorkspace conversation providers', () => {
+  const PROVIDER_FILE = ['src', 'modules', 'conversations-providers', 'acme-sms.json']
+  const provider = {
+    name: 'Acme SMS',
+    type: 'SMS',
+    deliveryUrl: 'https://acme.example.com/sms',
+    isCustom: false
+  }
+
+  it('reports a new provider offline and plans its create against the portal, before billing', async () => {
+    await fs.mkdir(path.join(directory, ...PROVIDER_FILE.slice(0, -1)), { recursive: true })
+    await fs.writeFile(path.join(directory, ...PROVIDER_FILE), JSON.stringify(provider))
+
+    const offline = await checkWorkspace({ directory, ...BINDING })
+    expect(offline.modules.find(module => module.name === 'conversationProviders')).toMatchObject({
+      items: 1,
+      errors: [],
+      localChanges: ['providers.new:acme-sms']
+    })
+
+    const client = {
+      ...portal(),
+      listConversationProviders: vi.fn(async () => [])
+    } as unknown as ApiClient
+    const compared = await checkWorkspace({ directory, ...BINDING }, client)
+    expect(compared.modules.map(module => module.name)).toEqual([
+      'actions',
+      'triggers',
+      'conversationProviders',
+      'billing',
+      'app'
+    ])
+    expect(compared.modules[2]).toMatchObject({ operations: ['create-provider:acme-sms'], conflicts: [] })
+    expect(compared.modules[2].remoteError).toBeUndefined()
+  })
+
+  it('marks an unreadable provider file without blocking billing that does not use it', async () => {
+    await fs.mkdir(path.join(directory, ...PROVIDER_FILE.slice(0, -1)), { recursive: true })
+    await fs.writeFile(path.join(directory, ...PROVIDER_FILE), JSON.stringify({ ...provider, type: 'RCS' }))
+
+    const byName = Object.fromEntries(
+      (await checkWorkspace({ directory, ...BINDING })).modules.map(module => [module.name, module])
+    )
+    expect(byName.conversationProviders).toMatchObject({ unreadable: true })
+    expect(byName.billing.errors).toEqual([])
   })
 })
 

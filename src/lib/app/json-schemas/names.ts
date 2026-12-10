@@ -3,6 +3,7 @@ export const JSON_SCHEMA_NAMES = [
   'webhooks',
   'workflow-action',
   'workflow-trigger',
+  'conversation-provider',
   'subscription',
   'usage-based'
 ] as const
@@ -14,6 +15,7 @@ export const JSON_SCHEMA_RELATIVE_PATHS: Readonly<Record<JsonSchemaName, string>
   webhooks: '.ghl/schemas/ghl-webhooks.schema.json',
   'workflow-action': '.ghl/schemas/ghl-workflow-action.schema.json',
   'workflow-trigger': '.ghl/schemas/ghl-workflow-trigger.schema.json',
+  'conversation-provider': '.ghl/schemas/ghl-conversation-provider.schema.json',
   subscription: '.ghl/schemas/ghl-subscription.schema.json',
   'usage-based': '.ghl/schemas/ghl-usage-based.schema.json'
 }
@@ -23,6 +25,7 @@ export const JSON_SCHEMA_REFERENCES: Readonly<Record<JsonSchemaName, string>> = 
   webhooks: '../../.ghl/schemas/ghl-webhooks.schema.json',
   'workflow-action': '../../../../.ghl/schemas/ghl-workflow-action.schema.json',
   'workflow-trigger': '../../../../.ghl/schemas/ghl-workflow-trigger.schema.json',
+  'conversation-provider': '../../../.ghl/schemas/ghl-conversation-provider.schema.json',
   subscription: '../../.ghl/schemas/ghl-subscription.schema.json',
   'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json'
 }

@@ -260,6 +260,14 @@ describe('JSON schema registry', () => {
       webhooks: validWebhookManifest(),
       'workflow-action': validWorkflowAction(),
       'workflow-trigger': validWorkflowTrigger(),
+      'conversation-provider': {
+        name: 'Acme Mail',
+        type: 'Email',
+        deliveryUrl: 'https://acme.example.com/deliver',
+        isCustom: true,
+        alias: 'Acme',
+        alwaysShow: false
+      },
       subscription: validSubscription(),
       'usage-based': validUsageMeter()
     }
@@ -314,6 +322,7 @@ describe('JSON schema registry', () => {
       'webhooks',
       'workflow-action',
       'workflow-trigger',
+      'conversation-provider',
       'subscription',
       'usage-based'
     ])
@@ -547,9 +556,43 @@ describe('schema references', () => {
       webhooks: '../../.ghl/schemas/ghl-webhooks.schema.json',
       'workflow-action': '../../../../.ghl/schemas/ghl-workflow-action.schema.json',
       'workflow-trigger': '../../../../.ghl/schemas/ghl-workflow-trigger.schema.json',
+      'conversation-provider': '../../../.ghl/schemas/ghl-conversation-provider.schema.json',
       subscription: '../../.ghl/schemas/ghl-subscription.schema.json',
       'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json'
     })
+  })
+})
+
+describe('conversation provider schema', () => {
+  const provider = (fields: SchemaObject = {}): SchemaObject => ({
+    name: 'Acme SMS',
+    type: 'SMS',
+    deliveryUrl: 'https://acme.example.com/sms',
+    isCustom: false,
+    ...fields
+  })
+
+  it('accepts standard and custom providers and keeps unknown types of existing providers', () => {
+    expect(validateJsonSchema('conversation-provider', provider(), 'p.json')).toEqual([])
+    expect(validateJsonSchema('conversation-provider', provider({ type: 'Call' }), 'p.json')).toEqual([])
+    expect(validateJsonSchema('conversation-provider', provider({ id: 'provider-1', type: 'RCS' }), 'p.json')).toEqual(
+      []
+    )
+  })
+
+  it('rejects custom-only fields on standard providers, new unknown types, custom calls, and http URLs', () => {
+    expect(validateJsonSchema('conversation-provider', provider({ alias: 'Acme' }), 'p.json')).not.toEqual([])
+    expect(validateJsonSchema('conversation-provider', provider({ alwaysShow: true }), 'p.json')).not.toEqual([])
+    expect(validateJsonSchema('conversation-provider', provider({ type: 'RCS' }), 'p.json')).not.toEqual([])
+    expect(
+      validateJsonSchema('conversation-provider', provider({ type: 'Call', isCustom: true }), 'p.json')
+    ).not.toEqual([])
+    expect(
+      validateJsonSchema('conversation-provider', provider({ deliveryUrl: 'http://acme.example.com' }), 'p.json')
+    ).not.toEqual([])
+    expect(validateJsonSchema('conversation-provider', provider({ key: 'acme' }), 'p.json')).toContain(
+      'p.json.key is not a supported property.'
+    )
   })
 })
 

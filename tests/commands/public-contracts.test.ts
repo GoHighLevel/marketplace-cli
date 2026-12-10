@@ -12,6 +12,10 @@ import AppActionsPush from '../../src/commands/app/actions/push.js'
 import AppActionsValidate from '../../src/commands/app/actions/validate.js'
 import AppBillingMeterCreate from '../../src/commands/app/billing/meter/create.js'
 import AppBillingValidate from '../../src/commands/app/billing/validate.js'
+import AppConversationProvidersCreate from '../../src/commands/app/conversation-providers/create.js'
+import AppConversationProvidersDelete from '../../src/commands/app/conversation-providers/delete.js'
+import AppConversationProvidersPush from '../../src/commands/app/conversation-providers/push.js'
+import AppConversationProvidersValidate from '../../src/commands/app/conversation-providers/validate.js'
 import AppCreate from '../../src/commands/app/create.js'
 import AppDiff from '../../src/commands/app/diff.js'
 import AppKeysCreate from '../../src/commands/app/keys/create.js'
@@ -35,7 +39,9 @@ import Update from '../../src/commands/update.js'
 import { clearSelectedApp, getSelectedApp, saveSelectedApp } from '../../src/lib/config/selection-store.js'
 import { MCP_CLIENT_IDS } from '../../src/lib/mcp/clients.js'
 import { completeAppVersion } from '../helpers/app-files.js'
-import { API, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS } from '../helpers/portal.js'
+import { writeConversationProvidersWorkspace } from '../../src/lib/conversations-providers/workspace.js'
+import { writeTestWorkspace } from '../helpers/workspace.js'
+import { API, CONVERSATIONS, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS } from '../helpers/portal.js'
 
 type CommandConstructor = new (argv: string[], config: Config) => Command
 
@@ -110,6 +116,7 @@ beforeAll(async () => {
   vi.stubEnv('GHL_API_URL', API)
   vi.stubEnv('GHL_OAUTH_URL', OAUTH)
   vi.stubEnv('GHL_WORKFLOWS_URL', WORKFLOWS)
+  vi.stubEnv('GHL_CONVERSATIONS_URL', CONVERSATIONS)
   commandConfig = await Config.load({ root: ROOT_DIRECTORY })
   commandIds = new Set(await listCommandIds())
 })
@@ -233,7 +240,15 @@ describe('public command contracts', () => {
   it('prints any supported configuration schema without requiring a workspace', async () => {
     expect(AppValidate.flags['json-schema']).toMatchObject({ type: 'boolean' })
     expect(AppValidate.flags.schema).toMatchObject({
-      options: ['app', 'webhooks', 'workflow-action', 'workflow-trigger', 'subscription', 'usage-based']
+      options: [
+        'app',
+        'webhooks',
+        'workflow-action',
+        'workflow-trigger',
+        'conversation-provider',
+        'subscription',
+        'usage-based'
+      ]
     })
 
     const appResult = await runCommand(AppValidate, ['--json-schema'])
@@ -456,6 +471,156 @@ describe('public command contracts', () => {
     expect(invalid.exitCode).not.toBe(0)
     expect(invalid.stderr).toMatch(/workflow trigger|ghl-app\.json/i)
     expect(invalid.stderr).not.toMatch(/not logged in/i)
+  })
+
+  it('exposes the conversation provider lifecycle and validates local input before authentication', async () => {
+    expect([...commandIds]).toEqual(
+      expect.arrayContaining([
+        'app:conversation-providers',
+        'app:conversation-providers:pull',
+        'app:conversation-providers:create',
+        'app:conversation-providers:validate',
+        'app:conversation-providers:diff',
+        'app:conversation-providers:push',
+        'app:conversation-providers:delete'
+      ])
+    )
+    const outside = await runCommand(AppConversationProvidersValidate, ['--directory', configDir])
+    expect(outside.exitCode).not.toBe(0)
+    expect(outside.stderr).toMatch(/ghl-app\.json/)
+    expect(outside.stderr).not.toMatch(/not logged in/i)
+
+    const directory = await writeTestWorkspace(path.join(configDir, 'providers-workspace'))
+    const missing = await runCommand(AppConversationProvidersCreate, ['--directory', directory, '--json'])
+    expect(JSON.parse(missing.stdout).error.message).toMatch(/--name, --type, and --delivery-url/)
+
+    const callCustom = await runCommand(AppConversationProvidersCreate, [
+      '--directory',
+      directory,
+      '--name',
+      'Acme Call',
+      '--type',
+      'Call',
+      '--delivery-url',
+      'https://acme.example.com/call',
+      '--custom',
+      '--json'
+    ])
+    expect(JSON.parse(callCustom.stdout).error.message).toBe('A Call provider cannot be custom.')
+
+    const blank = await runCommand(AppConversationProvidersCreate, [
+      '--directory',
+      directory,
+      '--name',
+      '  ',
+      '--type',
+      'SMS',
+      '--delivery-url',
+      'https://acme.example.com/sms',
+      '--json'
+    ])
+    expect(JSON.parse(blank.stdout).error.message).toMatch(/--name, --type, and --delivery-url/)
+
+    const created = await runCommand(AppConversationProvidersCreate, [
+      '--directory',
+      directory,
+      '--name',
+      ' Acme Mail ',
+      '--type',
+      'Email',
+      '--delivery-url',
+      ' https://acme.example.com/mail ',
+      '--custom',
+      '--alias',
+      ' Acme ',
+      '--json'
+    ])
+    expect(created.exitCode, created.stdout).toBe(0)
+    expect(JSON.parse(created.stdout)).toMatchObject({
+      key: 'acme-mail',
+      warnings: [],
+      provider: { name: 'Acme Mail', deliveryUrl: 'https://acme.example.com/mail', alias: 'Acme' }
+    })
+    const valid = await runCommand(AppConversationProvidersValidate, ['--directory', directory, '--json'])
+    expect(JSON.parse(valid.stdout)).toMatchObject({ valid: true, providers: 1 })
+
+    await signIn({ ...(await portalConfig()), configDir })
+    const fetch = routePortal({
+      [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: { conversationProviders: [], count: 0 }
+    })
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const dryRun = await runCommand(AppConversationProvidersPush, ['--directory', directory, '--dry-run', '--json'])
+      expect(JSON.parse(dryRun.stdout)).toEqual({
+        dryRun: true,
+        appId: 'app-1',
+        operations: ['create-provider:acme-mail']
+      })
+      const push = await runCommand(AppConversationProvidersPush, ['--directory', directory, '--json'])
+      expect(JSON.parse(push.stdout).error.message).toMatch(/apply to installed sub-accounts immediately; pass --force/)
+      expect(fetch.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    const appPush = await runCommand(AppPush, ['--directory', directory, '--json'])
+    expect(JSON.parse(appPush.stdout).error.message).toMatch(/conversation provider changes are pending/i)
+
+    const deleted = await runCommand(AppConversationProvidersDelete, ['acme-mail', '--directory', directory, '--json'])
+    expect(JSON.parse(deleted.stdout).error.message).toMatch(/--force when running non-interactively/)
+    const forced = await runCommand(AppConversationProvidersDelete, [
+      'acme-mail.json',
+      '--directory',
+      directory,
+      '--force',
+      '--json'
+    ])
+    expect(JSON.parse(forced.stdout)).toEqual({ appId: 'app-1', key: 'acme-mail', id: null, stagedDeletion: false })
+  })
+
+  it('stages a usage meter for a pushed conversation provider and names it after the provider', async () => {
+    const directory = await writeTestWorkspace(path.join(configDir, 'provider-meter-workspace'))
+    await writeConversationProvidersWorkspace(directory, {
+      schemaVersion: 1,
+      appId: 'app-1',
+      providers: [
+        {
+          key: 'acme-sms',
+          id: 'provider-1',
+          name: 'Acme SMS',
+          type: 'SMS',
+          deliveryUrl: 'https://acme.example.com/sms',
+          isCustom: false
+        }
+      ]
+    })
+    const meter = (productId: string) =>
+      runCommand(AppBillingMeterCreate, [
+        'Messages',
+        '--directory',
+        directory,
+        '--product-type',
+        'conversation_provider',
+        '--product-id',
+        productId,
+        '--direction',
+        'outbound',
+        '--price',
+        '0.01',
+        '--execution-limit',
+        '100',
+        '--json'
+      ])
+
+    const unknown = await meter('provider-2')
+    expect(JSON.parse(unknown.stdout).error.message).toMatch(/--product-name is required|productId must be the id/)
+
+    const staged = await meter('provider-1')
+    expect(staged.exitCode, staged.stdout).toBe(0)
+    const usage = JSON.parse(await fs.readFile(path.join(directory, 'src', 'billing', 'usage-based.json'), 'utf8'))
+    expect(usage.meters).toEqual([
+      expect.objectContaining({ productId: 'provider-1', productName: 'Acme SMS', usageUnit: 'message' })
+    ])
   })
 
   it('exposes JSON-first billing lifecycles and validates the workspace before authentication', async () => {

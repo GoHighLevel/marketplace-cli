@@ -36,6 +36,16 @@ const DOMAIN_FILENAME_RULES = [
   { directory: 'auth', redundantPrefixes: ['auth'] },
   { directory: 'billing', redundantPrefixes: ['billing'] },
   { directory: 'config', redundantPrefixes: ['config'] },
+  {
+    directory: 'conversations-providers',
+    redundantPrefixes: [
+      'conversation-provider',
+      'conversation-providers',
+      'conversations-providers',
+      'provider',
+      'providers'
+    ]
+  },
   { directory: 'docs', redundantPrefixes: ['doc', 'docs'] },
   { directory: 'mcp', redundantPrefixes: ['mcp'] },
   { directory: path.join('mcp', 'tools'), redundantPrefixes: ['tool', 'tools'] },

@@ -3,6 +3,10 @@ import type { AppVersion } from '../api/types.js'
 import { validateLocalBillingIntent } from '../billing/command-context.js'
 import { applyBillingPush, planBillingPush } from '../billing/push.js'
 import { loadBillingWorkspaceIfPresent } from '../billing/workspace.js'
+import { validateLocalConversationProviders } from '../conversations-providers/command-context.js'
+import { applyConversationProvidersPush, planConversationProvidersPush } from '../conversations-providers/push.js'
+import { planConversationProvidersSync } from '../conversations-providers/sync.js'
+import { loadConversationProvidersWorkspaceIfPresent } from '../conversations-providers/workspace.js'
 import { CodedError, errorMessage } from '../shared/errors.js'
 import { WORKFLOW_ACTIONS_RESOURCE } from '../workflows/actions/resource.js'
 import { planWorkflowActionsSync } from '../workflows/actions/sync.js'
@@ -42,10 +46,11 @@ export interface AppPushOutcome extends AppPushResult {
 /* The app push runs last: it refuses while workflow changes are unpushed,
    because the portal applies them through their own APIs. */
 async function assertWorkflowModulesSynchronized(directory: string): Promise<void> {
-  const [workflowActions, workflowTriggers, billing] = await Promise.all([
+  const [workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
     loadWorkflowActionsWorkspaceIfPresent(directory),
     loadWorkflowTriggersWorkspaceIfPresent(directory),
-    loadBillingWorkspaceIfPresent(directory)
+    loadBillingWorkspaceIfPresent(directory),
+    loadConversationProvidersWorkspaceIfPresent(directory)
   ])
   if (workflowActions) {
     const { baseline } = workflowActions.state
@@ -63,6 +68,19 @@ async function assertWorkflowModulesSynchronized(directory: string): Promise<voi
         'Local workflow trigger changes are pending. Run `ghl app triggers validate`, ' +
           '`ghl app triggers diff`, and `ghl app triggers push` before pushing app configuration.'
       )
+    }
+  }
+  if (conversationProviders) {
+    const { baseline } = conversationProviders.state
+    if (planConversationProvidersSync(baseline, conversationProviders.manifest, baseline).localChanges.length > 0) {
+      throw new Error(
+        'Local conversation provider changes are pending. Run `ghl app conversation-providers validate`, ' +
+          '`ghl app conversation-providers diff`, and `ghl app conversation-providers push` before pushing app configuration.'
+      )
+    }
+    const providerErrors = validateLocalConversationProviders(conversationProviders)
+    if (providerErrors.length > 0) {
+      throw new Error(`Conversation provider configuration is invalid:\n- ${providerErrors.join('\n- ')}`)
     }
   }
   if (billing) {
@@ -172,6 +190,11 @@ async function pushModule(module: ModuleCheck, directory: string, client: ApiCli
           ? await pushWorkflow(WORKFLOW_ACTIONS_RESOURCE, module, directory, client)
           : await pushWorkflow(WORKFLOW_TRIGGERS_RESOURCE, module, directory, client)
       return pushed ? executionResult(name, pushed) : changed()
+    }
+    if (name === 'conversationProviders') {
+      const { context, operations } = await planConversationProvidersPush(directory, client)
+      if (!sameList(operations, module.operations)) return changed()
+      return executionResult(name, (await applyConversationProvidersPush(context)).execution.results)
     }
     if (name === 'billing') {
       const { context, operations } = await planBillingPush(directory, client)
