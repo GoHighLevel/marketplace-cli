@@ -13,6 +13,16 @@ export function sanitizeTerminalText(value: string, maxLength = 500): string {
     .trim()
     .slice(0, maxLength)
 }
+
+/* Like sanitizeTerminalText, but keeps line breaks and indentation so
+   multi-line validation reports stay readable. */
+export function sanitizeTerminalLines(value: string, maxLength = 20_000): string {
+  return value
+    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?/g, '')
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]+/g, ' ')
+    .slice(0, maxLength)
+}
 /* eslint-enable no-control-regex */
 
 export function extractApiErrorMessage(text: string, statusText = ''): string {

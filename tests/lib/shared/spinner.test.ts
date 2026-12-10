@@ -40,3 +40,39 @@ describe('withSpinner', () => {
     }
   })
 })
+
+describe('withSpinner pause and resume', () => {
+  it('clears the spinner while the task prompts, then shows it again', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY')
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    try {
+      Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true })
+      await withSpinner('working', async spinner => {
+        spinner.pause()
+        const paused = write.mock.calls.length
+        await new Promise(resolve => setTimeout(resolve, 200))
+        expect(write.mock.calls.length).toBe(paused)
+        expect(String(write.mock.calls.at(-1)?.[0])).toContain('\u001B[2K')
+        spinner.resume()
+        expect(write.mock.calls.length).toBe(paused + 1)
+      })
+    } finally {
+      if (descriptor) Object.defineProperty(process.stderr, 'isTTY', descriptor)
+      else delete (process.stderr as { isTTY?: boolean }).isTTY
+    }
+  })
+
+  it('gives quiet tasks a spinner handle that does nothing', async () => {
+    await expect(
+      withSpinner(
+        'working',
+        async spinner => {
+          spinner.pause()
+          spinner.resume()
+          return 'ok'
+        },
+        { quiet: true }
+      )
+    ).resolves.toBe('ok')
+  })
+})

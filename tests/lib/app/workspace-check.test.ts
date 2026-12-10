@@ -4,7 +4,12 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type ApiClient } from '../../../src/lib/api/client.js'
-import { checkWorkspace, errorItems } from '../../../src/lib/app/workspace-check.js'
+import {
+  checkWorkspace,
+  errorItems,
+  isSensitiveAppPath,
+  sensitiveAppChanges
+} from '../../../src/lib/app/workspace-check.js'
 import { completeAppVersion } from '../../helpers/app-files.js'
 import { appManifest, editJson, writeTestWorkspace } from '../../helpers/workspace.js'
 
@@ -144,5 +149,41 @@ describe('errorItems', () => {
       'b is too long'
     ])
     expect(errorItems(new Error('Workspace state is missing.'))).toEqual(['Workspace state is missing.'])
+  })
+})
+
+describe('sensitive app changes', () => {
+  it('names the fields that redirect traffic or widen access', () => {
+    for (const path of [
+      'oauth.allowedScopes',
+      'oauth.redirectUris',
+      'oauth.defaults.redirectUrl',
+      'webhooks.webhookUrl',
+      'webhooks.subscribedEvents.ContactCreate'
+    ]) {
+      expect(isSensitiveAppPath(path), path).toBe(true)
+    }
+    for (const path of ['basicInfo.tagline', 'oauth.defaults.clientKey', 'supportConfig.websiteUrl', 'webhooksX']) {
+      expect(isSensitiveAppPath(path), path).toBe(false)
+    }
+  })
+
+  it('previews only the sensitive changes of a plan', () => {
+    const change = (path: string, baseline: unknown, local: unknown) => ({
+      path,
+      section: 'authSettings' as const,
+      baseline,
+      local,
+      remote: baseline
+    })
+    const plan = {
+      localChanges: [
+        change('basicInfo.tagline', 'Old', 'New'),
+        change('oauth.redirectUris', ['https://a.example.com/cb'], ['https://evil.example.com/cb'])
+      ]
+    }
+    expect(sensitiveAppChanges(plan)).toEqual([
+      'oauth.redirectUris: ["https://a.example.com/cb"] -> ["https://evil.example.com/cb"]'
+    ])
   })
 })

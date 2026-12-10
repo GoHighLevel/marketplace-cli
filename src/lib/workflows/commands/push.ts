@@ -1,8 +1,14 @@
 import { Flags } from '@oclif/core'
 
-import { confirm } from '../../shared/prompts.js'
+import { sanitizeTerminalLines } from '../../api/response.js'
 import { withSpinner } from '../../shared/spinner.js'
-import { applyWorkflowPush, planWorkflowPush } from '../shared/push.js'
+import {
+  applyWorkflowPush,
+  describeWorkflowPushPlan,
+  planWorkflowPush,
+  workflowOperationLines,
+  workflowOperationNeedsApproval
+} from '../shared/push.js'
 import {
   type WorkflowResourceManifest,
   type WorkflowResourceNaming,
@@ -15,7 +21,9 @@ export function workflowPushFlags(resource: WorkflowResourceNaming) {
   return {
     directory: workflowDirectoryFlag(),
     'dry-run': Flags.boolean({ description: 'Validate and show the API plan without changing remote or local files' }),
-    force: Flags.boolean({ description: `Confirm ${resource.singular} deletions without prompting` })
+    force: Flags.boolean({
+      description: `Approve ${resource.singular} deletions, URL changes, and header secrets sent to new destinations without prompting`
+    })
   }
 }
 
@@ -39,33 +47,26 @@ export abstract class WorkflowPushCommand<
       () => planWorkflowPush(this.resource, options.directory),
       this.spinnerOptions
     )
-    const deletions = context.plan.operations.filter(operation => operation.type === 'delete')
-    if (!options.dryRun && deletions.length > 0 && !options.force) {
-      if (!this.interactive) {
-        throw new Error(`Workflow ${singular} deletions require --force when running non-interactively.`)
-      }
-      const approved = await confirm({
-        message: `Delete ${deletions.map(operation => operation.key).join(', ')} from the app?`,
-        default: false
+    const operations = describeWorkflowPushPlan(this.resource, context)
+    if (options.dryRun) {
+      const result = { dryRun: true, appId: context.appId, operations, changes: context.plan.localChanges }
+      if (this.jsonEnabled()) return result
+      this.log(`Validation passed. API operations:${operations.length === 0 ? ' none.' : ''}`)
+      for (const line of operations.flatMap(workflowOperationLines)) this.log(`  ${sanitizeTerminalLines(line, 1_000)}`)
+      return
+    }
+    const reviewed = operations.filter(workflowOperationNeedsApproval)
+    if (reviewed.length > 0) {
+      const approved = await this.approve({
+        details: reviewed.flatMap(workflowOperationLines).map(line => sanitizeTerminalLines(line, 1_000)),
+        question: `Push these workflow ${singular} changes to the app?`,
+        nonInteractive: `Workflow ${singular} deletions, URL changes, and header secrets sent to new destinations require --force when running non-interactively:`,
+        force: options.force
       })
       if (!approved) {
         this.log('Cancelled — nothing was changed.')
         return
       }
-    }
-    const operationSummary = context.plan.operations.map(operation => ({ type: operation.type, key: operation.key }))
-    if (options.dryRun) {
-      const result = {
-        dryRun: true,
-        appId: context.appId,
-        operations: operationSummary,
-        changes: context.plan.localChanges
-      }
-      if (this.jsonEnabled()) return result
-      this.log(
-        `Validation passed. API operations: ${operationSummary.map(operation => `${operation.type}:${operation.key}`).join(', ') || 'none'}.`
-      )
-      return
     }
 
     const { execution: verified, files } = await withSpinner(

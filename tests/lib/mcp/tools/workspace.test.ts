@@ -298,10 +298,10 @@ describe('test-workflow-action', () => {
         type: 'API',
         url: 'https://hooks.example.com/sms',
         method: 'POST',
-        headers: { Authorization: '${env:SMS_API_KEY}' }
+        headers: { Authorization: '${env:GHL_SMS_API_KEY}' }
       }
     })
-    vi.stubEnv('SMS_API_KEY', 'sk-live-123456')
+    vi.stubEnv('GHL_SMS_API_KEY', 'sk-live-123456')
     const fetch = routePortal({
       [`GET ${OAUTH}/clients/app-1/actions`]: { actions: [] },
       [`POST ${WORKFLOWS}/run-code-test`]: {
@@ -314,7 +314,7 @@ describe('test-workflow-action', () => {
 
     const refused = await test({})
     expect(textOf(refused)).toMatch(
-      /^CONFIRMATION_REQUIRED: The test sends header secrets to new destinations \(action send_sms 1\.0 header executionConfig\.headers\.Authorization \(env SMS_API_KEY\) -> https:\/\/hooks\.example\.com\/sms\)/
+      /^CONFIRMATION_REQUIRED: The test sends header secrets to new destinations \(action send_sms 1\.0 header executionConfig\.headers\.Authorization \(env GHL_SMS_API_KEY\) -> https:\/\/hooks\.example\.com\/sms\)/
     )
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/run-code-test'))).toBe(false)
 
@@ -329,7 +329,7 @@ describe('test-workflow-action', () => {
         '  auth [redacted]'
       ].join('\n')
     )
-    expect(user.questions[0]).toContain('(env SMS_API_KEY) -> https://hooks.example.com/sms')
+    expect(user.questions[0]).toContain('(env GHL_SMS_API_KEY) -> https://hooks.example.com/sms')
     vi.unstubAllEnvs()
   })
 

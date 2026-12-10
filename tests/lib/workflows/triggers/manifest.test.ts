@@ -77,7 +77,7 @@ describe('workflow trigger manifest mapping', () => {
       info: { name: 'Contact changed' },
       subscriptionConfig: {
         url: 'https://example.com/subscriptions',
-        headers: { Authorization: '${env:TRIGGER_TOKEN}', 'X-Account': '${remote}' }
+        headers: { Authorization: '${env:GHL_TRIGGER_TOKEN}', 'X-Account': '${remote}' }
       }
     }
     const current = {
@@ -88,7 +88,7 @@ describe('workflow trigger manifest mapping', () => {
       }
     }
 
-    expect(toWorkflowTriggerUpdateBody(desired, current, { TRIGGER_TOKEN: 'new-token' })).toMatchObject({
+    expect(toWorkflowTriggerUpdateBody(desired, current, { GHL_TRIGGER_TOKEN: 'new-token' })).toMatchObject({
       status: 'draft',
       subscriptionConfig: {
         headers: { Authorization: 'new-token', 'X-Account': 'account-1' }

@@ -2,6 +2,7 @@ import { isRecord } from '../../../api/response.js'
 import { propertyPath, requireRecord } from '../../shared/schema-primitives.js'
 import {
   WORKFLOW_ACTION_ENV_REFERENCE,
+  WORKFLOW_ACTION_ENV_REFERENCE_SYNTAX,
   WORKFLOW_ACTION_REMOTE_REFERENCE,
   isWorkflowActionSecretReference,
   workflowActionHeaderRequiresReference
@@ -20,7 +21,9 @@ export function validateHeaders(value: unknown, path: string, errors: string[]):
     }
     const looksLikeReference = headerValue.startsWith('${') || headerValue.endsWith('}')
     if (looksLikeReference && !isWorkflowActionSecretReference(headerValue)) {
-      errors.push(`${headerPath} must use "\${remote}" or "\${env:VARIABLE_NAME}" reference syntax.`)
+      errors.push(
+        `${headerPath} must use "${WORKFLOW_ACTION_REMOTE_REFERENCE}" or "${WORKFLOW_ACTION_ENV_REFERENCE_SYNTAX}" reference syntax (only GHL_* environment variables resolve).`
+      )
     }
     if (
       workflowActionHeaderRequiresReference(name) &&

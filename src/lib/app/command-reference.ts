@@ -570,7 +570,7 @@ ${audience}
 - If the same field changed locally and in the portal, pull first and then reapply the intended local edit.
 - Run \`ghl app pull\` from this workspace to replace generated JSON with current portal values.
 - Never print, invent, or persist credentials in app files, logs, examples, or commits.
-- Custom action headers must use \`\${remote}\` to preserve a pulled value or \`\${env:VARIABLE_NAME}\` to inject one during push; standard content-negotiation headers may remain literal.
+- Custom action headers must use \`\${remote}\` to preserve a pulled value or \`\${env:GHL_VARIABLE_NAME}\` to inject one during push (only \`GHL_*\` variables resolve); standard content-negotiation headers may remain literal.
 - Custom trigger headers follow the same secret-reference rules. Never store callback or option-API credentials as literal JSON values.
 
 ## Workflow action authoring

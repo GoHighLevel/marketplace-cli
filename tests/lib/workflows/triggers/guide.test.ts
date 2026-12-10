@@ -21,7 +21,7 @@ describe('workflow trigger guide', () => {
       'UPDATED',
       'DELETED',
       'targetUrl',
-      '${env:VARIABLE_NAME}',
+      '${env:GHL_VARIABLE_NAME}',
       '${remote}',
       'triggers create',
       'triggers pull',
