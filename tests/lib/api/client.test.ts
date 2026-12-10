@@ -58,6 +58,7 @@ describe('ApiClient', () => {
     const result = await client.listApps({})
 
     expect(result.totalCount).toBe(1)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) })
     const [teamsUrl, teamsInit] = fetchMock.mock.calls[0]
     expect(String(teamsUrl)).toBe('https://api.test/marketplace/users/teams')
     expect(teamsInit.headers.authorization).toBe(`Bearer ${validJwt}`)

@@ -2,6 +2,7 @@ import { isExpired, loadActiveSession, refreshSession, SessionExpiredError } fro
 import { saveProfile, type StoredProfile } from '../auth/token-store.js'
 import type { CliConfig } from '../config/environment.js'
 import { isDeveloperTeamId } from '../shared/validation.js'
+import { REQUEST_TIMEOUT_MS, secureRequestInit } from './request-defaults.js'
 import { isRecord, readApiResponse } from './response.js'
 import type { DeveloperTeam } from './types.js'
 import { CLI_VERSION_HEADERS } from './version-header.js'
@@ -96,9 +97,10 @@ export class ApiClientCore {
     }
 
     const isForm = options.body instanceof FormData
-    const init = (): { method: string; headers: Record<string, string>; body?: string | FormData } => ({
+    const init = (): RequestInit => ({
       method: options.method ?? 'GET',
       headers: this.headers(!isForm, options.headers),
+      ...secureRequestInit(),
       ...(options.body !== undefined
         ? { body: isForm ? (options.body as FormData) : JSON.stringify(options.body) }
         : {})
@@ -107,7 +109,10 @@ export class ApiClientCore {
     const doFetch = async (): Promise<Response> => {
       try {
         return await fetch(url, init())
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.name === 'TimeoutError') {
+          throw new Error(`The request to ${url.origin} timed out after ${REQUEST_TIMEOUT_MS / 1000} seconds.`)
+        }
         const target = options.baseUrl ?? this.config.apiUrl
         const override =
           target === this.config.oauthUrl
