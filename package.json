@@ -138,9 +138,14 @@
     "lint-staged": "^15.5.2",
     "oclif": "^4.23.30",
     "prettier": "^3.9.6",
-    "typescript-eslint": "~8.55.0",
+    "typescript-eslint": "^8.75.0",
     "vite": "^6.4.3",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "@oclif/core": {
+      "minimatch": "^11.0.8"
+    }
   },
   "lint-staged": {
     "*.{ts,js,mjs}": [
