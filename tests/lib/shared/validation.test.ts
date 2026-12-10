@@ -79,6 +79,38 @@ describe('URL validation', () => {
     expect(validateHttpsUrl('https://198.51.100.12/hook', 'Webhook URL', { publicOnly: true })).toMatch(/public/i)
   })
 
+  it.each([
+    'https://localhost./hook',
+    'https://foo.localhost./hook',
+    'https://metadata.google.internal./computeMetadata/v1/',
+    'https://metadata/computeMetadata/v1/',
+    'https://[::127.0.0.1]/hook',
+    'https://[::]/hook',
+    'https://[::1]/hook',
+    'https://[::ffff:127.0.0.1]/hook',
+    'https://[64:ff9b::7f00:1]/hook',
+    'https://[64:ff9b::a9fe:a9fe]/hook',
+    'https://[2002:7f00:1::]/hook',
+    'https://[2002:c0a8:101::1]/hook',
+    'https://[fec0::1]/hook',
+    'https://[fe80::1]/hook',
+    'https://[fc00::1]/hook',
+    'https://[fd12:3456::1]/hook',
+    'https://[ff02::1]/hook'
+  ])('rejects the private or reserved target %s in every spelling', value => {
+    expect(validateHttpsUrl(value, 'Webhook URL', { publicOnly: true })).toMatch(/public internet host/i)
+  })
+
+  it.each([
+    'https://hooks.example.com./events',
+    'https://[2606:4700::1111]/hook',
+    'https://[64:ff9b::808:808]/hook',
+    'https://[2002:808:808::]/hook',
+    'https://[::ffff:8.8.8.8]/hook'
+  ])('still accepts the public target %s', value => {
+    expect(validateHttpsUrl(value, 'Webhook URL', { publicOnly: true })).toBe(true)
+  })
+
   it('accepts only supported YouTube preview URLs', () => {
     expect(validateYouTubeUrl('https://youtu.be/dQw4w9WgXcQ', 'Preview video URL')).toBe(true)
     expect(validateYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'Preview video URL')).toBe(true)

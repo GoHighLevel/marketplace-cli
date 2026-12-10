@@ -72,19 +72,70 @@ function isPrivateIpv4(hostname: string): boolean {
   )
 }
 
-function mappedIpv4(hostname: string): string | undefined {
-  const suffix = hostname.toLowerCase().match(/^::ffff:(.+)$/)?.[1]
-  if (!suffix) return undefined
-  if (suffix.includes('.')) return suffix
-
-  const words = suffix.split(':')
-  if (words.length !== 2 || words.some(word => !/^[\da-f]{1,4}$/.test(word))) return undefined
-  const values = words.map(word => Number.parseInt(word, 16))
-  return [values[0] >> 8, values[0] & 0xff, values[1] >> 8, values[1] & 0xff].join('.')
+/* The sixteen bytes of an IPv6 address `isIP` accepted, with a trailing
+   dotted IPv4 part folded into the last two words. */
+function ipv6Bytes(host: string): number[] | undefined {
+  const dotted = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(host)
+  let text = host
+  if (dotted) {
+    const octets = dotted[2].split('.').map(Number)
+    if (octets.some(octet => !Number.isInteger(octet) || octet > 255)) return undefined
+    text = `${dotted[1]}${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`
+  }
+  const [head, tail, ...rest] = text.split('::')
+  if (rest.length > 0) return undefined
+  const words = (part: string | undefined) =>
+    !part ? [] : part.split(':').map(word => (/^[\da-f]{1,4}$/.test(word) ? Number.parseInt(word, 16) : Number.NaN))
+  const headWords = words(head)
+  const tailWords = words(tail)
+  const missing = 8 - headWords.length - tailWords.length
+  if ([...headWords, ...tailWords].some(Number.isNaN) || missing < 0 || (tail === undefined && missing !== 0)) {
+    return undefined
+  }
+  return [...headWords, ...Array<number>(missing).fill(0), ...tailWords].flatMap(word => [word >> 8, word & 0xff])
 }
 
+function embeddedIpv4(bytes: readonly number[], offset: number): string {
+  return bytes.slice(offset, offset + 4).join('.')
+}
+
+/* Blocks every IPv6 range that is local, reserved, or wraps an IPv4 address
+   (judged by the wrapped address); an address that cannot be read is
+   treated as private rather than let through. */
+function isPrivateIpv6(host: string): boolean {
+  const bytes = ipv6Bytes(host)
+  if (!bytes) return true
+  const zeroThrough = (count: number) => bytes.slice(0, count).every(byte => byte === 0)
+  /* ::/96, the deprecated IPv4-compatible range, including :: and ::1. */
+  if (zeroThrough(12)) return true
+  /* ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (IPv4-translated). */
+  if (zeroThrough(8) && bytes[8] === 0xff && bytes[9] === 0xff && bytes[10] === 0 && bytes[11] === 0) {
+    return isPrivateIpv4(embeddedIpv4(bytes, 12))
+  }
+  if (zeroThrough(10) && bytes[10] === 0xff && bytes[11] === 0xff) return isPrivateIpv4(embeddedIpv4(bytes, 12))
+  /* 64:ff9b::/96, NAT64. */
+  if (bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) {
+    if (bytes.slice(4, 12).every(byte => byte === 0)) return isPrivateIpv4(embeddedIpv4(bytes, 12))
+  }
+  /* 2002::/16, 6to4. */
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) return isPrivateIpv4(embeddedIpv4(bytes, 2))
+  return (
+    (bytes[0] & 0xfe) === 0xfc /* fc00::/7 unique local */ ||
+    (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) /* fe80::/10 link-local */ ||
+    (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0xc0) /* fec0::/10 site-local */ ||
+    bytes[0] === 0xff /* ff00::/8 multicast */
+  )
+}
+
+/* A pre-filter for URLs the platform will call: it catches the obvious
+   loopback, link-local, private, and reserved targets in every spelling the
+   URL parser accepts. The server performs the authoritative check, since no
+   string check can see where a public name resolves. */
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  const host = hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.$/, '')
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
@@ -98,22 +149,9 @@ function isPrivateHost(hostname: string): boolean {
 
   const ipVersion = isIP(host)
   if (ipVersion === 4) return isPrivateIpv4(host)
-  if (ipVersion === 6) {
-    const mapped = mappedIpv4(host)
-    if (mapped) return isPrivateIpv4(mapped)
-    return (
-      host === '::' ||
-      host === '::1' ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe8') ||
-      host.startsWith('fe9') ||
-      host.startsWith('fea') ||
-      host.startsWith('feb') ||
-      host.startsWith('ff')
-    )
-  }
-  return false
+  if (ipVersion === 6) return isPrivateIpv6(host)
+  /* A single-label name resolves through a search domain or local resolver, never on the public internet. */
+  return !host.includes('.')
 }
 
 function validateUrl(
