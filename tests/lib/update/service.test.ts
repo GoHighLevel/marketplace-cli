@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { buildUpdateInvocation, detectPackageManager, formatUpdateInvocation } from '../../../src/lib/update/service.js'
+import {
+  buildUpdateInvocation,
+  detectPackageManager,
+  formatUpdateInvocation,
+  resolveUpdateCommand,
+  runUpdateInvocation
+} from '../../../src/lib/update/service.js'
+
+const REGISTRY = '--registry=https://registry.npmjs.org/'
+let dir: string
+
+beforeEach(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-update-'))
+})
+
+afterEach(async () => {
+  await fs.rm(dir, { recursive: true, force: true })
+})
 
 describe('CLI self-update', () => {
   it.each([
@@ -24,12 +44,12 @@ describe('CLI self-update', () => {
   })
 
   it.each([
-    ['npm', 'npm install --global @gohighlevel/marketplace-cli@latest'],
-    ['pnpm', 'pnpm add --global @gohighlevel/marketplace-cli@latest'],
-    ['yarn', 'yarn global add @gohighlevel/marketplace-cli@latest'],
+    ['npm', `npm install --global @gohighlevel/marketplace-cli@latest ${REGISTRY}`],
+    ['pnpm', `pnpm add --global @gohighlevel/marketplace-cli@latest ${REGISTRY}`],
+    ['yarn', `yarn global add @gohighlevel/marketplace-cli@latest ${REGISTRY}`],
     ['bun', 'bun add --global @gohighlevel/marketplace-cli@latest'],
     ['volta', 'volta install @gohighlevel/marketplace-cli@latest']
-  ] as const)('builds the %s global update command', (packageManager, expected) => {
+  ] as const)('builds the %s global update command against the public registry', (packageManager, expected) => {
     const invocation = buildUpdateInvocation(packageManager, 'darwin')
     expect(formatUpdateInvocation(invocation)).toBe(expected)
     expect(invocation.shell).toBe(false)
@@ -38,8 +58,33 @@ describe('CLI self-update', () => {
   it('runs Windows package-manager shims through the shell with fixed arguments', () => {
     expect(buildUpdateInvocation('npm', 'win32')).toEqual({
       command: 'npm',
-      args: ['install', '--global', '@gohighlevel/marketplace-cli@latest'],
+      args: ['install', '--global', '@gohighlevel/marketplace-cli@latest', REGISTRY],
       shell: true
     })
+  })
+
+  it('spawns the Windows shim by the absolute path found on PATH, quoted for cmd.exe', async () => {
+    const env = { Path: 'C:\\Program Files\\nodejs', PATHEXT: '.EXE;.CMD' }
+    const located = vi.fn(async () => 'C:\\Program Files\\nodejs\\npm.cmd')
+
+    await expect(resolveUpdateCommand('npm', 'win32', env, located)).resolves.toBe(
+      '"C:\\Program Files\\nodejs\\npm.cmd"'
+    )
+    expect(located).toHaveBeenCalledWith('npm', env, 'win32')
+    await expect(resolveUpdateCommand('npm', 'win32', env, async () => undefined)).rejects.toThrow(
+      'Package manager "npm" was not found on PATH.'
+    )
+    await expect(resolveUpdateCommand('npm', 'win32', { PATH: '', PATHEXT: '.EXE;.CMD' })).rejects.toThrow(
+      'Package manager "npm" was not found on PATH.'
+    )
+    await expect(resolveUpdateCommand('npm', 'darwin', env, located)).resolves.toBe('npm')
+    expect(located).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the package manager from the home directory, not the project', async () => {
+    const invocation = { command: 'sh', args: ['-c', 'pwd >&2; exit 3'], shell: false }
+    await expect(runUpdateInvocation(invocation, true, { platform: 'linux', homeDirectory: dir })).rejects.toThrow(
+      `Package manager failed: ${await fs.realpath(dir)}`
+    )
   })
 })

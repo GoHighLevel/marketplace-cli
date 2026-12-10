@@ -145,7 +145,7 @@ describe('public command contracts', () => {
     expect(JSON.parse(result.stdout)).toMatchObject({
       package: '@gohighlevel/marketplace-cli@latest',
       packageManager: 'npm',
-      command: 'npm install --global @gohighlevel/marketplace-cli@latest',
+      command: 'npm install --global @gohighlevel/marketplace-cli@latest --registry=https://registry.npmjs.org/',
       dryRun: true
     })
     expect(commandIds).toContain('update')

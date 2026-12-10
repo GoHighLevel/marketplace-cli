@@ -1,6 +1,11 @@
 import { spawn } from 'node:child_process'
+import os from 'node:os'
+
+import { findExecutable, quoteForWindowsShell } from '../shared/executable.js'
 
 export const MARKETPLACE_CLI_LATEST = '@gohighlevel/marketplace-cli@latest'
+/* Pinned so a project .npmrc or user config cannot point the update elsewhere. */
+export const NPM_REGISTRY = 'https://registry.npmjs.org/'
 
 export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun', 'volta'] as const
 
@@ -13,6 +18,13 @@ export interface UpdateInvocation {
      without a shell (CVE-2024-27980). Every argument is a fixed constant, so
      nothing user-controlled reaches the shell. */
   shell: boolean
+}
+
+export interface RunUpdateOptions {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+  /* The working directory of the package manager; never the project. */
+  homeDirectory?: string
 }
 
 const INSTALL_PATH_MARKERS: ReadonlyArray<readonly [marker: string, packageManager: PackageManager]> = [
@@ -49,10 +61,11 @@ export function detectPackageManager(
 }
 
 export function buildUpdateInvocation(packageManager: PackageManager, platform = process.platform): UpdateInvocation {
+  const registry = `--registry=${NPM_REGISTRY}`
   const argsByManager: Record<PackageManager, string[]> = {
-    npm: ['install', '--global', MARKETPLACE_CLI_LATEST],
-    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST],
-    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST],
+    npm: ['install', '--global', MARKETPLACE_CLI_LATEST, registry],
+    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST, registry],
+    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST, registry],
     bun: ['add', '--global', MARKETPLACE_CLI_LATEST],
     volta: ['install', MARKETPLACE_CLI_LATEST]
   }
@@ -63,9 +76,31 @@ export function formatUpdateInvocation(invocation: UpdateInvocation): string {
   return [invocation.command, ...invocation.args].join(' ')
 }
 
-export async function runUpdateInvocation(invocation: UpdateInvocation, silent: boolean): Promise<void> {
+/* cmd.exe looks in the working directory before PATH, so on Windows the
+   shim is resolved from PATH here and spawned by its absolute path; other
+   platforms spawn without a shell, which searches PATH only. */
+export async function resolveUpdateCommand(
+  command: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv = process.env,
+  locate: typeof findExecutable = findExecutable
+): Promise<string> {
+  if (platform !== 'win32') return command
+  const file = await locate(command, env, platform)
+  if (!file) throw new Error(`Package manager "${command}" was not found on PATH.`)
+  return quoteForWindowsShell(file)
+}
+
+export async function runUpdateInvocation(
+  invocation: UpdateInvocation,
+  silent: boolean,
+  options: RunUpdateOptions = {}
+): Promise<void> {
+  const platform = options.platform ?? process.platform
+  const command = await resolveUpdateCommand(invocation.command, platform, options.env)
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(invocation.command, invocation.args, {
+    const child = spawn(command, invocation.args, {
+      cwd: options.homeDirectory ?? os.homedir(),
       shell: invocation.shell,
       stdio: silent ? ['ignore', 'ignore', 'pipe'] : 'inherit',
       windowsHide: true
