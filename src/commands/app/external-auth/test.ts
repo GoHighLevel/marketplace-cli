@@ -6,19 +6,18 @@ import open from 'open'
 import { GhlCommand } from '../../../lib/shared/command.js'
 import { sanitizeTerminalText } from '../../../lib/api/response.js'
 import { requireRegularFile } from '../../../lib/app/local-workspace.js'
-import { externalAuthPlanError, loadExternalAuthSyncContext } from '../../../lib/external-auth/command-context.js'
 import type { ExternalAuthField } from '../../../lib/external-auth/manifest.js'
-import { containsControlCharacter } from '../../../lib/external-auth/schema.js'
+import { validateExternalAuthTestUserData } from '../../../lib/external-auth/service.js'
 import {
-  externalAuthTestIdFromState,
-  pollExternalAuthTest,
-  redactExternalAuthTestOutput,
-  validateExternalAuthTestUserData
-} from '../../../lib/external-auth/service.js'
-import { loadExternalAuthWorkspace } from '../../../lib/external-auth/workspace.js'
+  canOpenAuthorizationUrl,
+  type ExternalAuthTestResult,
+  finishExternalAuthOAuthTest,
+  loadExternalAuthTestTarget,
+  runExternalAuthBasicTest,
+  startExternalAuthOAuthTest
+} from '../../../lib/external-auth/test-run.js'
 import { readJsonFile } from '../../../lib/shared/json-file.js'
 import { input, password } from '../../../lib/shared/prompts.js'
-import { validateHttpUrl } from '../../../lib/shared/validation.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 
 export default class AppExternalAuthTest extends GhlCommand {
@@ -39,53 +38,41 @@ export default class AppExternalAuthTest extends GhlCommand {
 
   protected async execute(): Promise<unknown> {
     const { flags } = await this.parse(AppExternalAuthTest)
-    const local = await loadExternalAuthWorkspace(flags.directory)
-    const inputValue = await this.collectUserData(local.manifest.fields, flags['input-file'])
-    const context = await withSpinner(
+    /* The saved configuration decides which fields exist, so it is loaded before any prompt. */
+    const target = await withSpinner(
       'Checking saved external authentication...',
-      () => loadExternalAuthSyncContext(local.directory),
+      () => loadExternalAuthTestTarget(flags.directory),
       { quiet: this.jsonEnabled() }
     )
-    const planError = externalAuthPlanError(context.plan)
-    if (planError) throw planError
-    if (context.plan.updateRequired) {
-      throw new Error(
-        'External-auth changes are not saved in the portal. Run `ghl app external-auth push` before testing.'
-      )
-    }
-    const manifest = context.remote.manifest
-    if (!manifest.enabled) throw new Error('External authentication is disabled in the portal configuration.')
-    const userData = validateExternalAuthTestUserData(manifest.fields, inputValue)
-    if (manifest.type === 'basic') {
-      const response = await withSpinner(
+    const inputValue = await this.collectUserData(target.manifest.fields, flags['input-file'])
+    const userData = validateExternalAuthTestUserData(target.manifest.fields, inputValue)
+    if (target.manifest.type === 'basic') {
+      const outcome = await withSpinner(
         'Testing Basic external authentication...',
-        () => context.client.testExternalBasicAuth(context.appId, context.versionId, userData),
+        () => runExternalAuthBasicTest(target, userData),
         { quiet: this.jsonEnabled() }
       )
-      return this.renderResult('basic', response, userData)
+      return this.renderResult(outcome)
     }
 
-    const test = await context.client.getExternalAuthTestUrl(context.appId, context.versionId, userData)
-    if (containsControlCharacter(test.url)) {
-      throw new Error('OAuth authorization URL must not contain control characters.')
+    const test = await startExternalAuthOAuthTest(target, userData)
+    const opened =
+      !flags['no-browser'] && canOpenAuthorizationUrl(target, test.authorizationUrl)
+        ? await open(test.authorizationUrl).then(
+            () => true,
+            () => false
+          )
+        : false
+    if (!opened) {
+      if (this.jsonEnabled()) ux.stderr(`Open this OAuth authorization URL: ${test.authorizationUrl}`)
+      else this.log(`Open this OAuth authorization URL:\n${test.authorizationUrl}`)
     }
-    const urlResult = validateHttpUrl(test.url, 'OAuth authorization URL', { publicOnly: true })
-    if (urlResult !== true) throw new Error(urlResult)
-    const testId = externalAuthTestIdFromState(test.state)
-    if (flags['no-browser']) {
-      if (this.jsonEnabled()) ux.stderr(`Open this OAuth authorization URL: ${test.url}`)
-      else this.log(`Open this OAuth authorization URL:\n${test.url}`)
-    } else {
-      await open(test.url).catch(() => {
-        throw new Error(`Could not open a browser. Retry with --no-browser and open the printed URL manually.`)
-      })
-    }
-    const response = await withSpinner(
+    const outcome = await withSpinner(
       'Waiting for OAuth authentication...',
-      () => pollExternalAuthTest(context.client, context.appId, testId),
+      () => finishExternalAuthOAuthTest(target.client, target.appId, test, userData),
       { quiet: this.jsonEnabled() }
     )
-    return this.renderResult('oauth2', response, userData, test.url)
+    return this.renderResult(outcome)
   }
 
   private async collectUserData(fields: ExternalAuthField[], inputFile?: string): Promise<unknown> {
@@ -113,20 +100,10 @@ export default class AppExternalAuthTest extends GhlCommand {
     return value
   }
 
-  private renderResult(
-    type: 'basic' | 'oauth2',
-    response: unknown,
-    userData: Record<string, string>,
-    authorizationUrl?: string
-  ): unknown {
-    const result = {
-      type,
-      ...(authorizationUrl ? { authorizationUrl } : {}),
-      result: redactExternalAuthTestOutput(response, Object.values(userData))
-    }
-    if (this.jsonEnabled()) return result
-    this.log(`${type === 'oauth2' ? 'OAuth 2' : 'Basic'} external authentication test completed.`)
-    this.log(JSON.stringify(result.result, null, 2))
+  private renderResult(outcome: ExternalAuthTestResult): unknown {
+    if (this.jsonEnabled()) return outcome
+    this.log(`${outcome.type === 'oauth2' ? 'OAuth 2' : 'Basic'} external authentication test completed.`)
+    this.log(JSON.stringify(outcome.result, null, 2))
     return
   }
 }

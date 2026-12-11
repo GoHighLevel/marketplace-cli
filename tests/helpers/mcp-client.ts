@@ -14,7 +14,10 @@ export async function connectClient(server: McpServer, user?: ConfirmingUser): P
   if (user) {
     client.setRequestHandler(ElicitRequestSchema, async request => {
       user.questions.push(request.params.message)
-      return { action: user.answer }
+      user.forms?.push(request.params.requestedSchema as Record<string, unknown>)
+      return user.answer === 'accept' && user.content
+        ? { action: user.answer, content: user.content }
+        : { action: user.answer }
     })
   }
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
@@ -25,6 +28,10 @@ export async function connectClient(server: McpServer, user?: ConfirmingUser): P
 export interface ConfirmingUser {
   answer: 'accept' | 'decline' | 'cancel'
   questions: string[]
+  /* The values the user types into a form the server asks for. */
+  content?: Record<string, unknown>
+  /* The schemas of the forms the server asked for, when recorded. */
+  forms?: Array<Record<string, unknown>>
 }
 
 export function textOf(result: { content?: unknown }): string {

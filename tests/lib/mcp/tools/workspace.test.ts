@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { getSelectedApp } from '../../../../src/lib/config/selection-store.js'
+import { buildExternalAuthManifest } from '../../../../src/lib/external-auth/manifest.js'
+import { writeExternalAuthWorkspace } from '../../../../src/lib/external-auth/workspace.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { nextAfterPush, workspaceToolset } from '../../../../src/lib/mcp/tools/workspace.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
@@ -21,14 +23,15 @@ async function check(args: Record<string, unknown>): Promise<string> {
 }
 
 async function withOnlyTheApp(): Promise<void> {
-  for (const module of [path.join('src', 'modules'), path.join('src', 'billing')]) {
+  for (const module of [path.join('src', 'modules'), path.join('src', 'billing'), path.join('src', 'external-auth')]) {
     await fs.rm(path.join(directory, module), { recursive: true, force: true })
   }
   for (const state of [
     'workflow-actions-state.json',
     'workflow-triggers-state.json',
     'conversations-providers-state.json',
-    'billing-state.json'
+    'billing-state.json',
+    'external-auth-state.json'
   ]) {
     await fs.rm(path.join(directory, '.ghl', state), { force: true })
   }
@@ -58,6 +61,7 @@ describe('check-workspace', () => {
         'Workflow triggers (0): valid; no local changes.',
         'Conversation providers (0): valid; no local changes.',
         'Billing plans and meters (0): valid; no local changes.',
+        'External authentication: valid; no local changes.',
         'App (ghl-app.json, webhooks): valid; local changes: basicInfo.tagline.',
         'Next: compare with the portal (check-workspace with remote: true, logged in) to get a push plan.'
       ].join('\n')
@@ -357,5 +361,99 @@ describe('test-workflow-action', () => {
     expect(textOf(await test({ key: 'missing_action' }))).toBe(
       'NOT_FOUND: Workflow action "missing_action" was not found in this workspace.'
     )
+  })
+})
+
+describe('push-workspace with external auth', () => {
+  const push = (args: Record<string, unknown>) =>
+    client.callTool({ name: 'push-workspace', arguments: { directory, ...args } })
+  const planIdOf = (text: string) => /planId ([0-9a-f]{12})/.exec(text)?.[1]
+  const REMOTE = {
+    hasExternalAuth: true,
+    updateAllRefreshTokens: false,
+    externalAuthConfig: {
+      type: 'basic',
+      fields: [{ key: 'apiKey', label: 'API key', required: true, type: 'password' }],
+      requestConfig: {
+        url: 'https://api.acme.example.com/me',
+        method: 'GET',
+        urlParams: [],
+        headers: [{ key: 'Authorization', value: 'Bearer {{userData.apiKey}}' }],
+        body: []
+      },
+      hasWhoAmIApi: false,
+      multiAuthEnabled: false,
+      accountInfoSameAsRequestConfig: true,
+      capabilityLocks: { authTypeLocked: false }
+    }
+  }
+  let configFile: string
+
+  /* The portal keeps what a successful update sent. */
+  function portalWithExternalAuth() {
+    let remote: Record<string, any> = structuredClone(REMOTE)
+    const fetch = routePortal({
+      [`GET ${API}/app/app-1/versions/version-1`]: completeAppVersion(),
+      [`GET ${OAUTH}/clients/app-1/authentication/config/version-1`]: () => structuredClone(remote),
+      [`PUT ${OAUTH}/clients/app-1/authentication/version-1`]: (init: RequestInit | undefined) => {
+        const body = JSON.parse(String(init?.body))
+        remote = {
+          hasExternalAuth: body.hasExternalAuth,
+          updateAllRefreshTokens: body.updateAllRefreshTokens,
+          externalAuthConfig: { ...remote.externalAuthConfig, requestConfig: body.requestConfig, fields: body.fields }
+        }
+        return {}
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  beforeEach(async () => {
+    await withOnlyTheApp()
+    const manifest = buildExternalAuthManifest('app-1', 'version-1', REMOTE)
+    configFile = (
+      await writeExternalAuthWorkspace(directory, manifest, manifest, {
+        hasWhoAmIApiDisableLocked: false,
+        multiAuthEnabledDisableLocked: false,
+        authTypeLocked: false,
+        oauth2TypeLocked: false
+      })
+    ).configFile
+    await signIn(config)
+  })
+
+  it('shows each change with its values, resolves ${env:NAME} at push time, and leaves the workspace in sync', async () => {
+    await editJson(configFile, config => {
+      config.requestConfig.url = 'https://api.acme.example.com/v2/me'
+      config.requestConfig.headers[0].value = '${env:ACME_TOKEN}'
+    })
+    vi.stubEnv('ACME_TOKEN', 'token-123456')
+    const user: ConfirmingUser = { answer: 'accept', questions: [] }
+    await client.close()
+    client = await connectClient(createMcpServer({ version: '1.0.0', toolsets: [workspaceToolset(config)] }), user)
+    const fetch = portalWithExternalAuth()
+
+    const checked = await check({})
+    expect(checked).toContain(
+      'External authentication: valid; local changes: requestConfig.headers, requestConfig.url; no portal changes; push: update-external-auth; sends secrets to new destinations (the user must approve): external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.acme.example.com/v2/me.'
+    )
+    expect(textOf(await push({ planId: planIdOf(checked) }))).toBe(
+      [
+        `Pushed ${directory} to the developer portal:`,
+        '- External authentication: update-external-auth.',
+        'Next: test-external-auth tries the pushed external auth; get-app shows publish readiness; release-app publishes when the user asks.'
+      ].join('\n')
+    )
+    expect(user.questions[0]).toContain(
+      'External authentication: update-external-auth\n  requestConfig.headers: [{"key":"Authorization","value":"Bearer {{userData.apiKey}}"}] -> [{"key":"Authorization","value":"${env:ACME_TOKEN}"}]\n  requestConfig.url: "https://api.acme.example.com/me" -> "https://api.acme.example.com/v2/me"\nSecrets sent to new destinations:\n- external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.acme.example.com/v2/me'
+    )
+    expect(user.questions[0]).not.toContain('token-123456')
+    const [, init] = fetch.mock.calls.find(([, options]) => options?.method === 'PUT') ?? []
+    expect(JSON.parse(String(init?.body)).requestConfig.headers).toEqual([
+      { key: 'Authorization', value: 'token-123456' }
+    ])
+    expect(await check({})).toContain('Everything matches the developer portal.')
+    expect(JSON.parse(await fs.readFile(configFile, 'utf8')).requestConfig.headers[0].value).toBe('${remote}')
   })
 })

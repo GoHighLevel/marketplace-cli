@@ -10,6 +10,7 @@ import type {
 } from '../api/types.js'
 import type { CliConfig } from '../config/environment.js'
 import { getSelectedApp, type SelectedApp } from '../config/selection-store.js'
+import { type ExternalAuthSnapshot, fetchExternalAuthSnapshot } from '../external-auth/service.js'
 import { CodedError, errorMessage } from '../shared/errors.js'
 import { resolveAppDetails } from './context.js'
 import { readPullWorkspaceBinding } from './pull.js'
@@ -26,6 +27,7 @@ export interface AppOverview {
   actions: Optional<WorkflowActionSummary[]>
   triggers: Optional<WorkflowTriggerSummary[]>
   providers: Optional<ConversationProvider[]>
+  externalAuth: Optional<ExternalAuthSnapshot>
   /* Only for editable (draft or disapproved) versions. */
   readiness?: Optional<PreSubmitValidation>
   analysis?: Optional<VersionAnalysis>
@@ -74,19 +76,21 @@ export function isEditableStatus(status: string | undefined): boolean {
 export async function loadAppOverview(client: ApiClient, config: CliConfig, target: AppTarget): Promise<AppOverview> {
   const selected = await resolveTargetApp(client, config, target)
   const { appId, versionId } = selected
-  const [version, versions, actions, triggers, providers] = await Promise.all([
+  const [version, versions, actions, triggers, providers, externalAuth] = await Promise.all([
     client.getVersion(appId, versionId),
     client.listVersions(appId),
     optional(client.listWorkflowActionSummaries(appId)),
     optional(client.listWorkflowTriggerSummaries(appId)),
-    optional(client.listConversationProviders(appId))
+    optional(client.listConversationProviders(appId)),
+    optional(fetchExternalAuthSnapshot(client, appId, versionId))
   ])
-  if (!isEditableStatus(version.status)) return { selected, version, versions, actions, triggers, providers }
+  const overview = { selected, version, versions, actions, triggers, providers, externalAuth }
+  if (!isEditableStatus(version.status)) return overview
   const [readiness, analysis] = await Promise.all([
     optional(client.preSubmitValidation(appId, versionId)),
     optional(client.analyzeVersion(appId, versionId))
   ])
-  return { selected, version, versions, actions, triggers, providers, readiness, analysis }
+  return { ...overview, readiness, analysis }
 }
 
 /* The app (as resolved for `target`) and its current version, ready for a

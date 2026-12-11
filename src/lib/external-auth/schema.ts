@@ -146,6 +146,16 @@ function validateSecretValue(value: string, path: string, errors: string[]): voi
   errors.push(`${path} must use \${env:NAME} or \${remote}; secret literals must not be committed.`)
 }
 
+/* `${env:NAME}` reaches the portal and the configured API as a literal, so it
+   is confined to values that hold secrets. */
+function validateLiteralValue(value: string, path: string, errors: string[]): void {
+  if (isEnvironmentSecretReference(value)) {
+    errors.push(
+      `${path} may use \${env:NAME} only under a secret-bearing key (authorization, token, secret, password, api-key); other values are stored as written.`
+    )
+  }
+}
+
 function validateCredentialReference(value: string, path: string, errors: string[]): void {
   if (value.length === 0 || isSecretReference(value)) return
   errors.push(`${path} must use \${env:NAME} or \${remote}; credential literals must not be committed.`)
@@ -196,6 +206,8 @@ function validateRequest(
 
   if (request.url.length === 0) {
     if (options.required) errors.push(`${path}.url is required.`)
+  } else if (isEnvironmentSecretReference(request.url)) {
+    errors.push(`${path}.url must not use \${env:NAME}; put secret query values in urlParams.`)
   } else if (request.url !== EXTERNAL_AUTH_REMOTE_REFERENCE) {
     validateTemplates(request.url, fieldKeys, errors)
     validateHumanText(request.url, `${path}.url`, errors)
@@ -233,8 +245,11 @@ function validateRequest(
           errors.push(`${entryPath} must not set CHANNEL: ISTIO_MESH.`)
         }
         if (isSensitiveKey(lowerKey)) validateSecretValue(entry.value, `${entryPath}.value`, errors)
+        else validateLiteralValue(entry.value, `${entryPath}.value`, errors)
       } else if (isSensitiveKey(entry.key)) {
         validateSecretValue(entry.value, `${entryPath}.value`, errors)
+      } else {
+        validateLiteralValue(entry.value, `${entryPath}.value`, errors)
       }
     })
   }
@@ -321,6 +336,8 @@ export function validateExternalAuthManifest(
     validateHumanText(field.defaultValue, `${path}.defaultValue`, errors)
     if ((field.type === 'password' || isSensitiveKey(field.key)) && field.defaultValue) {
       validateCredentialReference(field.defaultValue, `${path}.defaultValue`, errors)
+    } else {
+      validateLiteralValue(field.defaultValue, `${path}.defaultValue`, errors)
     }
   })
 

@@ -24,12 +24,18 @@ import {
   writeConversationProvidersWorkspace
 } from '../conversations-providers/workspace.js'
 import type { ExternalAuthCapabilityLocks } from '../external-auth/manifest.js'
+import { planExternalAuthSync } from '../external-auth/sync.js'
 import {
   type ExternalAuthSnapshot,
   fetchExternalAuthSnapshot,
   resolveExternalAuthLocks
 } from '../external-auth/service.js'
-import { assertExternalAuthWorkspaceWritable, writeExternalAuthWorkspace } from '../external-auth/workspace.js'
+import {
+  assertExternalAuthWorkspaceWritable,
+  type ExternalAuthWorkspace,
+  loadExternalAuthWorkspaceIfPresent,
+  writeExternalAuthWorkspace
+} from '../external-auth/workspace.js'
 import { errorMessage } from '../shared/errors.js'
 import type { WorkflowActionsManifest } from '../workflows/actions/manifest.js'
 import { validateWorkflowActionsManifest } from '../workflows/actions/schema.js'
@@ -163,6 +169,22 @@ async function existingConversationProviders(
   }
 }
 
+/* The external-auth file at the destination, when the destination is a
+   workspace; an unreadable file stops the pull unless forced. */
+async function existingExternalAuth(directory: string, force: boolean): Promise<ExternalAuthWorkspace | undefined> {
+  const manifestStat = await fs.lstat(path.join(directory, APP_MANIFEST_FILENAME)).catch(() => undefined)
+  if (!manifestStat) return undefined
+  try {
+    return await loadExternalAuthWorkspaceIfPresent(directory)
+  } catch (error) {
+    if (force) return undefined
+    throw new Error(
+      `${errorMessage(error, 'The local external-auth files could not be read.')}\n` +
+        'Fix them first, or pass --force to replace them with the portal state.'
+    )
+  }
+}
+
 /* Refuses a pull that would overwrite local or conflicting workflow-action
    work unless forced, and returns the local action sources to preserve. */
 export async function preparePullDestination(
@@ -205,6 +227,17 @@ export async function preparePullDestination(
       throw new Error(
         `App pull would overwrite local conversation provider changes:\n- ${pending.join('\n- ')}\n` +
           'Push them first, or pass --force to replace local sources with the portal state.'
+      )
+    }
+  }
+  const externalAuth = await existingExternalAuth(directory, options.force)
+  if (externalAuth && !options.force) {
+    const { baseline } = externalAuth.state
+    const pending = planExternalAuthSync(baseline, externalAuth.manifest, baseline).localChanges
+    if (pending.length > 0) {
+      throw new Error(
+        `App pull would overwrite local external-auth changes:\n- ${pending.join('\n- ')}\n` +
+          'Push them first (`ghl app external-auth push`), or pass --force to replace them with the portal state.'
       )
     }
   }

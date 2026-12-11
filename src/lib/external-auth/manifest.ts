@@ -245,7 +245,9 @@ function redactKeyValues(values: ExternalAuthKeyValue[]): ExternalAuthKeyValue[]
 function redactRequestUrl(value: string): string {
   if (!value) return value
   try {
-    return [...new URL(value).searchParams.keys()].some(sensitiveKey) ? EXTERNAL_AUTH_REMOTE_REFERENCE : value
+    const url = new URL(value)
+    const credentials = url.username.length > 0 || url.password.length > 0
+    return credentials || [...url.searchParams.keys()].some(sensitiveKey) ? EXTERNAL_AUTH_REMOTE_REFERENCE : value
   } catch {
     return value
   }
@@ -438,7 +440,11 @@ function remoteReference(value: string, remoteValue: unknown, path: string, envi
   const variable = EXTERNAL_AUTH_ENV_REFERENCE.exec(value)?.[1]
   if (!variable) return value
   const resolved = environment[variable]
-  if (!resolved) throw new Error(`${path} references unset environment variable ${variable}.`)
+  if (!resolved) {
+    throw new Error(
+      `${path} references environment variable ${variable}, which is not set where the push runs. Set it in that environment (the shell running ghl, or the MCP server's env in the client configuration), then check again; never paste the value into a conversation.`
+    )
+  }
   return resolved
 }
 

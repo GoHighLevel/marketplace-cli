@@ -1,4 +1,5 @@
 import { isRecord, sanitizeTerminalText } from '../api/response.js'
+import { CodedError } from '../shared/errors.js'
 import { valuesEqual } from '../shared/three-way-diff.js'
 import { buildExternalAuthManifest, externalAuthCapabilityLocks } from './manifest.js'
 import type {
@@ -24,6 +25,22 @@ interface ExternalAuthLineageClient extends ExternalAuthReadClient {
 export interface ExternalAuthSnapshot {
   manifest: ExternalAuthManifest
   raw: ExternalAuthApiResponse
+}
+
+/* The portal reported the authentication attempt as failed. */
+export class ExternalAuthTestFailedError extends Error {
+  constructor() {
+    super('External OAuth authentication test failed.')
+    this.name = 'ExternalAuthTestFailedError'
+  }
+}
+
+/* The user has not finished authorizing within the wait; the test itself is still pending. */
+export class ExternalAuthTestTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`External OAuth authentication test timed out after ${Math.ceil(timeoutMs / 1_000)} seconds.`)
+    this.name = 'ExternalAuthTestTimeoutError'
+  }
 }
 
 export interface ExternalAuthPollOptions {
@@ -101,26 +118,32 @@ export async function resolveExternalAuthLocks(
 }
 
 export function validateExternalAuthTestUserData(fields: ExternalAuthField[], value: unknown): Record<string, string> {
-  if (!isRecord(value)) throw new Error('External-auth test input must be a JSON object.')
+  const invalid = (message: string) => new CodedError('INVALID_INPUT', message)
+  if (!isRecord(value)) throw invalid('External-auth test input must be a JSON object.')
   const configured = new Map(fields.map(field => [field.key, field]))
+  const configuredKeys = fields.map(field => sanitizeTerminalText(field.key)).join(', ') || 'none'
   const result: Record<string, string> = Object.create(null) as Record<string, string>
   for (const [key, entry] of Object.entries(value)) {
     const safeKey = sanitizeTerminalText(key)
-    if (!configured.has(key)) throw new Error(`External-auth test input field "${safeKey}" is not configured.`)
-    if (typeof entry !== 'string') throw new Error(`External-auth test input field "${safeKey}" must be a string.`)
+    if (!configured.has(key)) {
+      throw invalid(
+        `External-auth test input field "${safeKey}" is not configured; the configured fields are: ${configuredKeys}.`
+      )
+    }
+    if (typeof entry !== 'string') throw invalid(`External-auth test input field "${safeKey}" must be a string.`)
     if (entry.length > MAX_TEST_VALUE_LENGTH) {
-      throw new Error(
+      throw invalid(
         `External-auth test input field "${safeKey}" must be at most ${MAX_TEST_VALUE_LENGTH.toLocaleString('en-US')} characters.`
       )
     }
     if (containsControlCharacter(entry)) {
-      throw new Error(`External-auth test input field "${safeKey}" must not contain control characters.`)
+      throw invalid(`External-auth test input field "${safeKey}" must not contain control characters.`)
     }
     result[key] = entry
   }
   for (const field of fields) {
     if (field.required && !result[field.key]?.trim()) {
-      throw new Error(`External-auth test input field "${field.key}" is required.`)
+      throw invalid(`External-auth test input field "${sanitizeTerminalText(field.key)}" is required.`)
     }
   }
   return result
@@ -162,13 +185,11 @@ export async function pollExternalAuthTest(
     if (isRecord(response) && response.status === 'completed' && Object.hasOwn(response, 'result')) {
       return response.result
     }
-    if (isRecord(response) && response.status === 'failed') {
-      throw new Error('External OAuth authentication test failed.')
-    }
+    if (isRecord(response) && response.status === 'failed') throw new ExternalAuthTestFailedError()
     if (Date.now() + intervalMs > deadline) break
     await wait(intervalMs)
   } while (Date.now() <= deadline)
-  throw new Error(`External OAuth authentication test timed out after ${Math.ceil(timeoutMs / 1_000)} seconds.`)
+  throw new ExternalAuthTestTimeoutError(timeoutMs)
 }
 
 export function redactExternalAuthTestOutput(value: unknown, secretValues: string[]): unknown {

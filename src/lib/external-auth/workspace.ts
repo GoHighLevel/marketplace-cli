@@ -14,6 +14,7 @@ import { changedValuePaths } from '../shared/three-way-diff.js'
 import { buildExternalAuthGuide, EXTERNAL_AUTH_GUIDE_FILENAME } from './guide.js'
 import type { ExternalAuthCapabilityLocks, ExternalAuthManifest } from './manifest.js'
 import { validateExternalAuthManifest } from './schema.js'
+import { planExternalAuthSync } from './sync.js'
 
 export { EXTERNAL_AUTH_GUIDE_FILENAME }
 export const EXTERNAL_AUTH_DIRECTORY_RELATIVE_PATH = path.join('src', 'external-auth')
@@ -304,6 +305,14 @@ export async function loadExternalAuthWorkspace(inputDirectory: string): Promise
     guideFile,
     stateFile
   }
+}
+
+/* The local edits not yet pushed, which a pull would overwrite. */
+export async function unpushedExternalAuthChanges(directory: string): Promise<string[]> {
+  const workspace = await loadExternalAuthWorkspaceIfPresent(directory)
+  if (!workspace) return []
+  const { baseline } = workspace.state
+  return planExternalAuthSync(baseline, workspace.manifest, baseline).localChanges
 }
 
 export async function loadExternalAuthWorkspaceIfPresent(

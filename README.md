@@ -55,9 +55,11 @@ ghl app actions push                      # sync only changed workflow actions
 ghl app triggers validate                 # validate every local workflow trigger
 ghl app triggers diff                     # preview workflow-trigger changes and conflicts
 ghl app triggers push                     # sync only changed workflow triggers
+ghl app external-auth pull                # refresh the external-auth file from the portal
 ghl app external-auth validate            # validate Basic/OAuth 2 provider authentication
 ghl app external-auth diff                # inspect external-auth changes and conflicts
 ghl app external-auth push                # sync and verify external authentication
+ghl app external-auth test                # run the saved Basic or OAuth 2 flow
 ghl app validate --remote                 # optional server publish-readiness check
 ghl app publish                           # go live (private) / submit for review (public)
 ```
@@ -458,12 +460,13 @@ Restart open clients after setup. The server covers the whole app journey except
 | `switch-account` | Switch the active developer account for the CLI and the tools, then list its apps. |
 | `login` | Open the portal so the user can approve a CLI login. Waits up to 45 seconds; a later approval still completes in the background. Does nothing while the stored session works. |
 | `manage-sandbox` | List, create, or delete sandbox agencies for testing installs. A new sandbox's password is generated and kept in the local secrets ledger, never in the conversation. |
-| `get-app` | One app version as the portal has it: status, versions, scopes, redirect URIs, client keys, media, webhooks, billing, support, workflow modules, conversation providers, and for drafts the publish-readiness gaps with fixes and the next version number. |
+| `get-app` | One app version as the portal has it: status, versions, scopes, redirect URIs, client keys, media, webhooks, billing, support, workflow modules, conversation providers, external auth, and for drafts the publish-readiness gaps with fixes and the next version number. |
 | `create-app` | Create an app in the portal and its local workspace. |
 | `pull-app` | Write an app version (the latest, by default) into a new workspace or refresh one; refuses to overwrite unpushed local changes unless `force` is set. `withTypes` adds TypeScript declarations. |
 | `list-scopes` | The exact scope names the portal accepts, their token types, and the webhook events each unlocks. |
-| `check-workspace` | Validate every module of a workspace (app, webhooks, workflow actions and triggers, conversation providers, billing) and compare it with the portal: local changes, portal changes, conflicts, the API operations a push would run, and a plan id. Works offline with `remote: false`. |
+| `check-workspace` | Validate every module of a workspace (app, webhooks, workflow actions and triggers, conversation providers, billing, external auth) and compare it with the portal: local changes, portal changes, conflicts, the API operations a push would run, and a plan id. Works offline with `remote: false`. |
 | `test-workflow-action` | Run a workflow action's local configuration through the portal test runner with sample input and return its output and console logs. |
+| `test-external-auth` | Run the pushed external-auth configuration: Basic with the installer's field values (asked through the client's own form, or read from a JSON file), or the OAuth 2 browser flow; returns the portal's report with credentials redacted. |
 | `push-workspace` | Apply the plan the user reviewed: pushes every module in the order the portal requires, verifies it, and updates the local baseline. Refuses if the files or the portal changed after `check-workspace`. |
 | `scaffold-workflow-module` | Add up to ten draft workflow actions or triggers to a workspace in one call, with what the app still needs before they can be pushed. |
 | `release-app` | Publish a version (private apps go live, public apps enter review), withdraw a review, create a draft from the live version, schedule deprecation, or request a security review. |
@@ -471,7 +474,7 @@ Restart open clients after setup. The server covers the whole app journey except
 | `update-media` | Set the logo, add screenshots to either profile, and delete attached media, in one call. |
 | `manage-client-keys` | Create a client key (its secret goes to the local secrets ledger), delete one, or make one the default. |
 
-App settings such as listing, profiles, support, review notes, scopes, redirect URIs, webhooks, pricing, and billing plans are edited in the workspace files and applied with `check-workspace` and `push-workspace`. Secrets stay CLI-only: `ghl secrets`, `ghl secrets reveal`, `ghl app sso-key`, and review test credentials (`ghl app review-details`).
+App settings such as listing, profiles, support, review notes, scopes, redirect URIs, webhooks, pricing, billing plans, and external authentication are edited in the workspace files and applied with `check-workspace` and `push-workspace`; `fetch-doc ghl-cli:external-auth` serves the external-auth guide with examples. Secrets stay CLI-only: `ghl secrets`, `ghl secrets reveal`, `ghl app sso-key`, and review test credentials (`ghl app review-details`).
 
 The documentation index is cached under `~/.config/ghl/cache/docs`, revalidated with ETags, and served from cache when the docs site is unreachable. Tools are designed for the fewest calls and tokens; contributors follow [src/lib/mcp/GUIDELINES.md](src/lib/mcp/GUIDELINES.md).
 

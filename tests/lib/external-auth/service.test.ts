@@ -84,7 +84,7 @@ describe('external auth service', () => {
       /unexpected/i
     )
     expect(() => validateExternalAuthTestUserData(fields, { ['bad\u001B[31m']: 'value', api_key: 'secret' })).toThrow(
-      'External-auth test input field "bad" is not configured.'
+      'External-auth test input field "bad" is not configured; the configured fields are: api_key, region.'
     )
     expect(() => validateExternalAuthTestUserData(fields, { api_key: { nested: true } })).toThrow(/string/i)
     const injectedHeaderValue = 'bad\r\nheader'

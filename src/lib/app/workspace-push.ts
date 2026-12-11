@@ -7,6 +7,7 @@ import { validateLocalConversationProviders } from '../conversations-providers/c
 import { applyConversationProvidersPush, planConversationProvidersPush } from '../conversations-providers/push.js'
 import { planConversationProvidersSync } from '../conversations-providers/sync.js'
 import { loadConversationProvidersWorkspaceIfPresent } from '../conversations-providers/workspace.js'
+import { applyExternalAuthPush, planExternalAuthPush } from '../external-auth/push.js'
 import { planExternalAuthSync } from '../external-auth/sync.js'
 import { loadExternalAuthWorkspaceIfPresent } from '../external-auth/workspace.js'
 import { CodedError, errorMessage } from '../shared/errors.js'
@@ -45,8 +46,8 @@ export interface AppPushOutcome extends AppPushResult {
   files: AppWorkspaceResult
 }
 
-/* The app push runs last: it refuses while workflow changes are unpushed,
-   because the portal applies them through their own APIs. */
+/* The app push runs last: it refuses while workflow or external-auth changes
+   are unpushed, because the portal applies them through their own APIs. */
 async function assertWorkflowModulesSynchronized(directory: string): Promise<void> {
   const [workflowActions, workflowTriggers, billing, conversationProviders, externalAuth] = await Promise.all([
     loadWorkflowActionsWorkspaceIfPresent(directory),
@@ -208,6 +209,14 @@ async function pushModule(module: ModuleCheck, directory: string, client: ApiCli
       const { context, operations } = await planConversationProvidersPush(directory, client)
       if (!sameList(operations, module.operations)) return changed()
       return executionResult(name, (await applyConversationProvidersPush(context)).execution.results)
+    }
+    if (name === 'externalAuth') {
+      const { context, operations, changeDetails } = await planExternalAuthPush(directory, client)
+      if (!sameList(operations, module.operations) || !sameList(changeDetails, module.changeDetails)) {
+        return changed()
+      }
+      const outcome = await applyExternalAuthPush(context)
+      return { name, applied: outcome.updated ? operations : [], failed: [] }
     }
     if (name === 'billing') {
       const { context, operations } = await planBillingPush(directory, client)

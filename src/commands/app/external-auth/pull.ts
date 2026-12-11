@@ -3,7 +3,7 @@ import { Flags } from '@oclif/core'
 import { GhlCommand } from '../../../lib/shared/command.js'
 import { loadExternalAuthRemoteContext } from '../../../lib/external-auth/command-context.js'
 import { fetchExternalAuthSnapshot, resolveExternalAuthLocks } from '../../../lib/external-auth/service.js'
-import { writeExternalAuthWorkspace } from '../../../lib/external-auth/workspace.js'
+import { unpushedExternalAuthChanges, writeExternalAuthWorkspace } from '../../../lib/external-auth/workspace.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 
 export default class AppExternalAuthPull extends GhlCommand {
@@ -11,14 +11,19 @@ export default class AppExternalAuthPull extends GhlCommand {
 
   static examples = [
     '<%= config.bin %> app external-auth pull',
-    '<%= config.bin %> app external-auth pull --directory ./my-app --json'
+    '<%= config.bin %> app external-auth pull --directory ./my-app --json',
+    '<%= config.bin %> app external-auth pull --force'
   ]
 
   static enableJsonFlag = true
 
   static flags = {
     app: Flags.string({ description: 'App id; must match the workspace app' }),
-    directory: Flags.string({ description: 'App workspace directory (default: current directory)', default: '.' })
+    directory: Flags.string({ description: 'App workspace directory (default: current directory)', default: '.' }),
+    force: Flags.boolean({
+      description: 'Replace unpushed local external-auth changes with the portal state',
+      default: false
+    })
   }
 
   protected async execute(): Promise<unknown> {
@@ -30,6 +35,15 @@ export default class AppExternalAuthPull extends GhlCommand {
     })
     if (!context.directory) {
       throw new Error('No ghl-app.json was found. Run this command inside an app workspace or pass --directory.')
+    }
+    if (!flags.force) {
+      const pending = await unpushedExternalAuthChanges(context.directory)
+      if (pending.length > 0) {
+        throw new Error(
+          `Pull would overwrite local external-auth changes:\n- ${pending.join('\n- ')}\n` +
+            'Push them first, or pass --force to replace them with the portal state.'
+        )
+      }
     }
     const snapshot = await withSpinner(
       'Pulling external authentication...',
