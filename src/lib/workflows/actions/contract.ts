@@ -22,6 +22,12 @@ export const WORKFLOW_ACTION_INTERNAL_REFERENCES = [
   'TIKTOK_POSTS'
 ] as const
 
+export const WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS = ['DYNAMIC', 'custom-html'] as const
+
+export function forbidsValidations(fieldType: unknown): boolean {
+  return (WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS as readonly string[]).includes(String(fieldType))
+}
+
 export const WORKFLOW_ACTION_FIELD_TYPES = [
   'DYNAMIC',
   'attachment',

@@ -5,6 +5,7 @@ import {
   createWorkflowActionScaffold,
   toWorkflowActionUpdateBody
 } from '../../../../src/lib/workflows/actions/manifest.js'
+import { validateWorkflowActionsManifest } from '../../../../src/lib/workflows/actions/schema.js'
 
 describe('workflow action manifests', () => {
   it('groups every remote action version and excludes server-owned fields', () => {
@@ -186,6 +187,44 @@ describe('workflow action manifests', () => {
       url: 'https://example.com/action',
       method: 'POST'
     })
+  })
+
+  it('drops the empty validations array that the portal saves on DYNAMIC and custom-html inputs', () => {
+    const manifest = buildWorkflowActionsManifest('app-1', [
+      {
+        templateId: 'action-1',
+        appId: 'app-1',
+        key: 'create_video',
+        version: '1.0',
+        status: 'published',
+        info: { name: 'Create video' },
+        inputs: [
+          {
+            field: 'DYNAMIC',
+            title: 'Campaign',
+            fieldType: 'DYNAMIC',
+            required: false,
+            validations: [],
+            dynamicFieldsConfig: { url: 'https://example.com/fields' }
+          },
+          { field: 'notice', title: 'Notice', fieldType: 'custom-html', validations: [] },
+          { field: 'subject', title: 'Subject', fieldType: 'string', validations: [] }
+        ]
+      }
+    ])
+
+    expect(manifest.actions[0].versions[0].inputs).toEqual([
+      {
+        field: 'DYNAMIC',
+        title: 'Campaign',
+        fieldType: 'DYNAMIC',
+        required: false,
+        dynamicFieldsConfig: { url: 'https://example.com/fields' }
+      },
+      { field: 'notice', title: 'Notice', fieldType: 'custom-html' },
+      { field: 'subject', title: 'Subject', fieldType: 'string', validations: [] }
+    ])
+    expect(validateWorkflowActionsManifest(manifest)).toEqual([])
   })
 
   it('hydrates preserved and environment-backed headers only when creating the API body', () => {
