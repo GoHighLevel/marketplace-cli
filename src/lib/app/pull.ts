@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { AppVersion, VersionListItem } from '../api/types.js'
 import type { BillingWorkspaceResult } from '../billing/workspace.js'
 import type { ConversationProvidersWorkspaceResult } from '../conversations-providers/workspace.js'
+import type { ExternalAuthWorkspaceResult } from '../external-auth/workspace.js'
 import { isRecord } from '../api/response.js'
 import { requireRegularFile } from './local-workspace.js'
 import { APP_MANIFEST_FILENAME, type AppWorkspaceResult } from './workspace.js'
@@ -39,15 +40,22 @@ export function buildPullFilesOutput(options: {
   triggers?: WorkflowTriggersWorkspaceResult
   billing?: BillingWorkspaceResult
   conversationProviders?: ConversationProvidersWorkspaceResult
+  externalAuth?: ExternalAuthWorkspaceResult
 }): Record<string, unknown> {
   const { guideFile: actionGuideFile, stateFile: workflowActionStateFile, ...actionFiles } = options.actions ?? {}
   const { guideFile: billingGuideFile, stateFile: billingStateFile, ...billingFiles } = options.billing ?? {}
+  const {
+    guideFile: externalAuthGuideFile,
+    stateFile: externalAuthStateFile,
+    ...externalAuthFiles
+  } = options.externalAuth ?? {}
   return {
     ...options.app,
     ...(options.actions ? { ...actionFiles, actionGuideFile, workflowActionStateFile } : {}),
     ...(options.triggers ?? {}),
     ...(options.billing ? { ...billingFiles, billingGuideFile, billingStateFile } : {}),
-    ...(options.conversationProviders ?? {})
+    ...(options.conversationProviders ?? {}),
+    ...(options.externalAuth ? { ...externalAuthFiles, externalAuthGuideFile, externalAuthStateFile } : {})
   }
 }
 

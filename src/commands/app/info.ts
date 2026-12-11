@@ -96,6 +96,7 @@ export default class AppInfo extends GhlCommand {
 
     this.log('\nAuth & webhooks')
     line('Scopes', (v.allowedScopes ?? []).length)
+    line('Optional scopes', (v.optionalScopes ?? []).length)
     line('Redirect URIs', (v.redirectUris ?? []).length)
     line('Client keys', (v.clientKeys ?? []).length)
     line('Webhook URL', v.webhookUrl)

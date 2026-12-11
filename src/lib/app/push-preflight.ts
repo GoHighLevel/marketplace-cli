@@ -1,5 +1,5 @@
 import type { WebhooksCatalog } from '../api/types.js'
-import { eventsAllowedByScopes, scopeNamesFromCatalog } from '../auth/settings.js'
+import { configuredOAuthScopes, eventsAllowedByScopes, scopeNamesFromCatalog } from '../auth/settings.js'
 import { type AppSyncPlan } from './sync.js'
 
 export interface AuthCatalogClient {
@@ -17,12 +17,14 @@ export async function validateDynamicAuthConfiguration(
   plan: AppSyncPlan,
   catalogs: AuthCatalogSnapshot = {}
 ): Promise<string[]> {
-  const scopeChanged = plan.localChanges.some(change => change.path === 'oauth.allowedScopes')
+  const scopeChanged = plan.localChanges.some(change =>
+    ['oauth.allowedScopes', 'oauth.optionalScopes'].includes(change.path)
+  )
   const eventsChanged = plan.localChanges.some(change => change.path.startsWith('webhooks.subscribedEvents.'))
   if (!scopeChanged && !eventsChanged) return []
 
   const errors: string[] = []
-  const scopes = plan.desired.app.oauth.allowedScopes
+  const scopes = configuredOAuthScopes(plan.desired.app.oauth)
   if (scopeChanged) {
     const catalog = catalogs.scopes ?? (await client.getScopesCatalog())
     const available = new Set(scopeNamesFromCatalog(catalog, plan.desired.app.listing.userTypes))

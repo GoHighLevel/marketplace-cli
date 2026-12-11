@@ -119,6 +119,7 @@ export default class AppPull extends GhlCommand {
     if (pulled.billing.subscriptions.plans.length > 0) this.log(`  Plans:     ${workspace.subscriptionFile}`)
     if (pulled.billing.usage.meters.length > 0) this.log(`  Meters:    ${workspace.usageFile}`)
     if (pulled.conversationProviders.length > 0) this.log(`  Providers: ${workspace.providerDirectory}`)
+    this.log(`  Ext auth:  ${workspace.configFile}`)
     this.log(`  Schemas:   ${path.join(workspace.directory as string, '.ghl', 'schemas')}`)
     if (flags['with-types']) {
       const typescriptConfig = workspace.typescriptConfig as TypeScriptConfigResult

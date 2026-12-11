@@ -7,6 +7,8 @@ import { validateLocalConversationProviders } from '../conversations-providers/c
 import { applyConversationProvidersPush, planConversationProvidersPush } from '../conversations-providers/push.js'
 import { planConversationProvidersSync } from '../conversations-providers/sync.js'
 import { loadConversationProvidersWorkspaceIfPresent } from '../conversations-providers/workspace.js'
+import { planExternalAuthSync } from '../external-auth/sync.js'
+import { loadExternalAuthWorkspaceIfPresent } from '../external-auth/workspace.js'
 import { CodedError, errorMessage } from '../shared/errors.js'
 import { WORKFLOW_ACTIONS_RESOURCE } from '../workflows/actions/resource.js'
 import { planWorkflowActionsSync } from '../workflows/actions/sync.js'
@@ -46,11 +48,12 @@ export interface AppPushOutcome extends AppPushResult {
 /* The app push runs last: it refuses while workflow changes are unpushed,
    because the portal applies them through their own APIs. */
 async function assertWorkflowModulesSynchronized(directory: string): Promise<void> {
-  const [workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
+  const [workflowActions, workflowTriggers, billing, conversationProviders, externalAuth] = await Promise.all([
     loadWorkflowActionsWorkspaceIfPresent(directory),
     loadWorkflowTriggersWorkspaceIfPresent(directory),
     loadBillingWorkspaceIfPresent(directory),
-    loadConversationProvidersWorkspaceIfPresent(directory)
+    loadConversationProvidersWorkspaceIfPresent(directory),
+    loadExternalAuthWorkspaceIfPresent(directory)
   ])
   if (workflowActions) {
     const { baseline } = workflowActions.state
@@ -81,6 +84,16 @@ async function assertWorkflowModulesSynchronized(directory: string): Promise<voi
     const providerErrors = validateLocalConversationProviders(conversationProviders)
     if (providerErrors.length > 0) {
       throw new Error(`Conversation provider configuration is invalid:\n- ${providerErrors.join('\n- ')}`)
+    }
+  }
+  if (externalAuth) {
+    const { baseline } = externalAuth.state
+    const plan = planExternalAuthSync(baseline, externalAuth.manifest, baseline, { status: externalAuth.app.status })
+    if (plan.localChanges.length > 0) {
+      throw new Error(
+        'Local external-auth changes are pending. Run `ghl app external-auth validate`, ' +
+          '`ghl app external-auth diff`, and `ghl app external-auth push` before pushing app configuration.'
+      )
     }
   }
   if (billing) {

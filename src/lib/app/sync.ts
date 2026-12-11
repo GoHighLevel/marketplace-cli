@@ -91,6 +91,7 @@ const FIELD_SPECS: FieldSpec[] = [
   { path: 'profiles.subAccount.previewImageUrls', section: 'profiles' },
   { path: 'profiles.subAccount.previewVideoUrl', section: 'profiles' },
   { path: 'oauth.allowedScopes', section: 'authSettings', setLike: true },
+  { path: 'oauth.optionalScopes', section: 'authSettings', setLike: true },
   { path: 'oauth.redirectUris', section: 'authSettings', setLike: true },
   { path: 'oauth.defaults.redirectUrl', section: 'defaultRedirect' },
   { path: 'oauth.defaults.clientKey', section: 'defaultClientKey' },
@@ -166,7 +167,7 @@ function getPath(files: AppFiles, pathValue: string): unknown {
     if (!isRecord(current)) return undefined
     current = current[part]
   }
-  return current
+  return pathValue === 'oauth.optionalScopes' && current === undefined ? [] : current
 }
 
 function setPath(files: AppFiles, pathValue: string, value: unknown): void {
@@ -364,6 +365,7 @@ function validateIdentity(files: AppFiles, state: WorkspaceState, errors: string
 function validateCollections(files: AppFiles, errors: string[]): void {
   const collections: Array<[string, string[]]> = [
     ['OAuth scopes', files.app.oauth.allowedScopes],
+    ['optional OAuth scopes', files.app.oauth.optionalScopes ?? []],
     ['redirect URIs', files.app.oauth.redirectUris],
     ['categories', files.app.basicInfo.subcategory],
     ['business niches', files.app.basicInfo.businessNiche],
@@ -376,6 +378,10 @@ function validateCollections(files: AppFiles, errors: string[]): void {
     if (values.some(value => !value.trim())) errors.push(`${label} cannot contain blank values.`)
     const duplicates = duplicateValues(values)
     if (duplicates.length > 0) errors.push(`Duplicate ${label} are not allowed: ${duplicates.join(', ')}.`)
+  }
+  const required = new Set(files.app.oauth.allowedScopes)
+  if (files.app.oauth.optionalScopes?.some(scope => required.has(scope))) {
+    errors.push('OAuth settings cannot contain duplicate scopes across required and optional lists.')
   }
 }
 
@@ -476,6 +482,7 @@ export function appVersionFromFiles(files: AppFiles, base: AppVersion = { _id: f
     subAccountPreviewImageUrls: app.profiles.subAccount.previewImageUrls,
     subAccountPreviewVideoUrl: app.profiles.subAccount.previewVideoUrl,
     allowedScopes: app.oauth.allowedScopes,
+    optionalScopes: app.oauth.optionalScopes ?? [],
     redirectUris: app.oauth.redirectUris,
     defaults: {
       clientKey: app.oauth.defaults.clientKey ?? undefined,
@@ -523,6 +530,7 @@ function validateDesiredSections(files: AppFiles, sections: PushSection[], baseV
     try {
       requireAuthPrereqs(version, {
         scopes: version.allowedScopes,
+        optionalScopes: version.optionalScopes,
         redirectUris: version.redirectUris,
         webhookUrl: version.webhookUrl,
         subscribedEvents: version.subscribedEvents
@@ -566,7 +574,7 @@ function validateDesiredSections(files: AppFiles, sections: PushSection[], baseV
 function validatePlanLifecycle(plan: AppSyncPlan): string[] {
   if (plan.desired.app.status.toLowerCase() !== 'live') return []
   const changesDraftAuth = plan.localChanges.some(change =>
-    ['oauth.allowedScopes', 'oauth.redirectUris'].includes(change.path)
+    ['oauth.allowedScopes', 'oauth.optionalScopes', 'oauth.redirectUris'].includes(change.path)
   )
   const createsDraftFirst = plan.sections.some(section =>
     ['listing', 'basicInfo', 'profiles', 'support'].includes(section)

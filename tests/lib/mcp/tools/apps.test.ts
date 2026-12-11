@@ -194,7 +194,9 @@ const PULL_ROUTES = {
   [`GET ${OAUTH}/clients/app-1/triggers`]: { triggers: [] },
   [`GET ${API}/billing/clients/app-1/plans`]: [],
   [`GET ${API}/billing/usage/app-1/meter`]: [],
-  [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: { conversationProviders: [], count: 0 }
+  [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: { conversationProviders: [], count: 0 },
+  [`GET ${OAUTH}/clients/app-1/authentication/config/version-1`]: { hasExternalAuth: false },
+  [`GET ${OAUTH}/clients/app-1/authentication/config/version-0`]: { hasExternalAuth: false }
 }
 
 describe('create-app', () => {

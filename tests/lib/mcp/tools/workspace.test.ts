@@ -138,8 +138,8 @@ describe('scaffold-workflow-module', () => {
         '- action send_sms "Send SMS": src/modules/workflows/actions/send-sms.json, handler src/modules/workflows/actions/code/send_sms.1.0.ts',
         '- trigger deal_won "Deal won": src/modules/workflows/triggers/deal-won.json',
         'Required before pushing:',
-        '- ghl-app.json.oauth.allowedScopes must include "workflows.readonly" before workflow actions can be pushed or published.',
-        '- ghl-app.json.oauth.allowedScopes must include "workflows.readonly" before workflow triggers can be pushed or published.',
+        '- ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "workflows.readonly" before workflow actions can be pushed or published.',
+        '- ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "workflows.readonly" before workflow triggers can be pushed or published.',
         'Next: fill in the generated files following src/modules/workflows/actions/HIGHLEVEL_WORKFLOW_ACTIONS.md and src/modules/workflows/triggers/HIGHLEVEL_WORKFLOW_TRIGGERS.md (also searchable with search-docs kind "cli"), then call check-workspace.'
       ].join('\n')
     )

@@ -15,7 +15,7 @@ This file is the complete authoring reference for marketplace workflow triggers 
 
 A trigger can be pushed or published only when the app:
 
-- includes \`${WORKFLOW_TRIGGER_REQUIRED_SCOPE}\` in \`ghl-app.json.oauth.allowedScopes\`;
+- includes \`${WORKFLOW_TRIGGER_REQUIRED_SCOPE}\` in \`ghl-app.json.oauth.allowedScopes\` or \`oauth.optionalScopes\` (keep it required if every install needs workflows);
 - has at least one OAuth redirect URI and one active client key; and
 - includes \`Location\` in \`ghl-app.json.listing.userTypes\`.
 

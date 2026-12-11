@@ -161,9 +161,10 @@ async function appBindingForWorkspace(inputDirectory: string): Promise<WorkflowA
   return {
     directory: workspace.directory,
     appId: workspace.appId,
-    allowedScopes: Array.isArray(oauth?.allowedScopes)
-      ? oauth.allowedScopes.filter((scope): scope is string => typeof scope === 'string')
-      : [],
+    allowedScopes: [
+      ...(Array.isArray(oauth?.allowedScopes) ? oauth.allowedScopes : []),
+      ...(Array.isArray(oauth?.optionalScopes) ? oauth.optionalScopes : [])
+    ].filter((scope): scope is string => typeof scope === 'string'),
     whiteLabel: listing?.isWhiteLabelFriendly !== false
   }
 }

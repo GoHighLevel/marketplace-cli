@@ -78,6 +78,25 @@ describe('workflow action filenames', () => {
 })
 
 describe('workflow action workspaces', () => {
+  it('reads prerequisites from both required and optional scope selections', async () => {
+    const directory = await workspace()
+    await fs.writeFile(
+      path.join(directory, 'ghl-app.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        appId: 'app-1',
+        versionId: 'version-1',
+        oauth: { allowedScopes: [], optionalScopes: ['workflows.readonly'] }
+      })
+    )
+    const manifest: WorkflowActionsManifest = {
+      schemaVersion: 1,
+      appId: 'app-1',
+      actions: [action('send_message', 'Send message')]
+    }
+    await writeWorkflowActionsWorkspace(directory, manifest, manifest)
+    expect((await loadWorkflowActionsWorkspace(directory)).allowedScopes).toEqual(['workflows.readonly'])
+  })
   it('can omit JSON Schema artifacts and references for a plain pull', async () => {
     const directory = await workspace()
     const manifest: WorkflowActionsManifest = {

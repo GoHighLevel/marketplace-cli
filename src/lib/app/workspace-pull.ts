@@ -23,6 +23,13 @@ import {
   loadConversationProvidersWorkspaceIfPresent,
   writeConversationProvidersWorkspace
 } from '../conversations-providers/workspace.js'
+import type { ExternalAuthCapabilityLocks } from '../external-auth/manifest.js'
+import {
+  type ExternalAuthSnapshot,
+  fetchExternalAuthSnapshot,
+  resolveExternalAuthLocks
+} from '../external-auth/service.js'
+import { assertExternalAuthWorkspaceWritable, writeExternalAuthWorkspace } from '../external-auth/workspace.js'
 import { errorMessage } from '../shared/errors.js'
 import type { WorkflowActionsManifest } from '../workflows/actions/manifest.js'
 import { validateWorkflowActionsManifest } from '../workflows/actions/schema.js'
@@ -60,6 +67,8 @@ export interface PullSnapshot {
   workflowTriggers: WorkflowTriggersManifest
   billing: BillingSnapshot
   conversationProviders: ConversationProvider[]
+  externalAuth: ExternalAuthSnapshot
+  externalAuthLocks: ExternalAuthCapabilityLocks
 }
 
 export interface PullSource {
@@ -94,14 +103,30 @@ export async function loadPullSnapshot(
   }
   const versions = await client.listVersions(selected.appId)
   const versionId = resolveVersionId(versions, source.version, selected.versionId)
-  const [version, workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
+  const [version, workflowActions, workflowTriggers, billing, conversationProviders, externalAuth] = await Promise.all([
     loadAppVersionForExport(client, selected.appId, versionId),
     fetchWorkflowActionsManifest(client, selected.appId),
     fetchWorkflowTriggersManifest(client, selected.appId),
     fetchBillingSnapshot(client, selected.appId),
-    client.listConversationProviders(selected.appId)
+    client.listConversationProviders(selected.appId),
+    fetchExternalAuthSnapshot(client, selected.appId, versionId)
   ])
-  return { selected, version, versions, workflowActions, workflowTriggers, billing, conversationProviders }
+  const externalAuthLocks = await resolveExternalAuthLocks(client, selected.appId, {
+    versionId,
+    response: externalAuth.raw,
+    versions
+  })
+  return {
+    selected,
+    version,
+    versions,
+    workflowActions,
+    workflowTriggers,
+    billing,
+    conversationProviders,
+    externalAuth,
+    externalAuthLocks
+  }
 }
 
 // The portal's providers under the filenames the workspace already uses.
@@ -188,7 +213,8 @@ export async function preparePullDestination(
       assertWorkflowActionsWorkspaceWritable(directory, snapshot.workflowActions),
       assertWorkflowTriggersWorkspaceWritable(directory, snapshot.workflowTriggers),
       assertBillingWorkspaceWritable(directory, snapshot.billing.subscriptions, snapshot.billing.usage),
-      assertConversationProvidersWorkspaceWritable(directory, providers)
+      assertConversationProvidersWorkspaceWritable(directory, providers),
+      assertExternalAuthWorkspaceWritable(directory, snapshot.externalAuth.manifest)
     ])
   }
   return existingActions
@@ -227,12 +253,21 @@ export async function writePulledWorkspace(
   const providerFiles = await writeConversationProvidersWorkspace(directory, providers, providers, {
     includeJsonSchema
   })
+  const { externalAuth, externalAuthLocks } = snapshot
+  const externalAuthFiles = await writeExternalAuthWorkspace(
+    directory,
+    externalAuth.manifest,
+    externalAuth.manifest,
+    externalAuthLocks,
+    { includeJsonSchema }
+  )
   const files = buildPullFilesOutput({
     app: appFiles,
     ...(workflowActions.actions.length > 0 ? { actions: actionFiles } : {}),
     ...(workflowTriggers.triggers.length > 0 ? { triggers: triggerFiles } : {}),
     ...(billing.subscriptions.plans.length > 0 || billing.usage.meters.length > 0 ? { billing: billingFiles } : {}),
-    ...(providers.providers.length > 0 ? { conversationProviders: providerFiles } : {})
+    ...(providers.providers.length > 0 ? { conversationProviders: providerFiles } : {}),
+    externalAuth: externalAuthFiles
   })
   return includeTypeDeclarations ? { ...files, ...(await writeTypesWorkspace(directory)) } : files
 }

@@ -39,6 +39,7 @@ const version: AppVersion = {
     supportedServices: ['technical_questions']
   },
   allowedScopes: ['contacts.readonly'],
+  optionalScopes: ['locations.readonly'],
   redirectUris: ['https://acme.test/oauth/callback'],
   clientKeys: [
     {
@@ -164,6 +165,7 @@ describe('buildAppFiles', () => {
       },
       oauth: {
         allowedScopes: ['contacts.readonly'],
+        optionalScopes: ['locations.readonly'],
         redirectUris: ['https://acme.test/oauth/callback'],
         defaults: { clientKey: 'client-id', redirectUrl: 'https://acme.test/oauth/callback' },
         clientKeys: [{ id: 'client-id', name: 'Production', isDefault: true }]

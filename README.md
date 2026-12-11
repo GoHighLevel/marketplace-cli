@@ -42,7 +42,7 @@ ghl app create                            # create the remote app + local JSON f
 ghl app pull                              # refresh JSON with local schemas and editor validation
 ghl app pull --with-types                 # also generate TypeScript declarations and project integration
 ghl app types                             # regenerate types and schemas without an API call
-# edit ghl-app.json, webhooks, actions, and triggers under src/modules/workflows/
+# edit ghl-app.json and dedicated modules under src/
 ghl app validate                          # validate local JSON without an API call
 ghl app validate --json-schema            # print the app configuration schema
 ghl app validate --json-schema --schema workflow-action # select another schema
@@ -55,6 +55,9 @@ ghl app actions push                      # sync only changed workflow actions
 ghl app triggers validate                 # validate every local workflow trigger
 ghl app triggers diff                     # preview workflow-trigger changes and conflicts
 ghl app triggers push                     # sync only changed workflow triggers
+ghl app external-auth validate            # validate Basic/OAuth 2 provider authentication
+ghl app external-auth diff                # inspect external-auth changes and conflicts
+ghl app external-auth push                # sync and verify external authentication
 ghl app validate --remote                 # optional server publish-readiness check
 ghl app publish                           # go live (private) / submit for review (public)
 ```
@@ -99,10 +102,12 @@ import type { GhlAppManifest } from './ghl-app.js'
 
 | File | Contents |
 |---|---|
-| `ghl-app.json` | App identity/version binding plus listing, profiles, OAuth metadata, support, basic/external billing settings, and review configuration. External authentication, external configuration, MCP configuration, and custom pages are intentionally excluded. |
+| `ghl-app.json` | App identity/version binding plus listing, profiles, OAuth metadata, support, basic/external billing settings, and review configuration. External configuration, MCP configuration, and custom pages are intentionally excluded. |
 | `ghl-app.d.ts` | Optional readonly TypeScript declarations for every supported app, webhook, workflow, and billing JSON shape. |
 | `tsconfig.json` | App project configuration created when absent; existing `tsconfig.json` or `jsconfig.json` source lists are extended without replacing developer settings. Workflow action code is excluded from this project. |
 | `tsconfig.actions.json` | Isolated `allowJs`/`checkJs` project for JavaScript and TypeScript actions, with only verified ES2022 sandbox capabilities. |
+| `src/external-auth/config.json` | Complete version-scoped Basic or OAuth 2 external-auth configuration with a generated `$schema` reference. Secret-bearing values use `${remote}` or `${env:VARIABLE_NAME}` references. |
+| `src/external-auth/HIGHLEVEL_EXTERNAL_AUTH.md` | Generated external-auth field, security, testing, and synchronization reference. |
 | `src/webhooks/ghl-webhooks.json` | Webhook URL and event subscriptions, created only when a URL or event is configured. |
 | `src/modules/workflows/actions/<action-name>.json` | One app-scoped workflow action per file. A name such as `send-contact-sync-payload.json` requires the JSON key `send_contact_sync_payload`. |
 | `src/modules/workflows/actions/code/<action-key>.<version>.js` | Checked JavaScript handler for one code-backed action version. The CLI extracts its body before upload. |
@@ -118,22 +123,23 @@ import type { GhlAppManifest } from './ghl-app.js'
 | `src/billing/subscription.json` | App-level marketplace subscription plans, created only when the app has a plan. |
 | `src/billing/usage-based.json` | App-level fixed or dynamic usage meters and their price tiers, created only when the app has a meter. |
 | `src/billing/HIGHLEVEL_BILLING.md` | Generated key-by-key billing reference created only when billing source configuration exists. |
-| `.ghl/schemas/*.schema.json` | Offline schemas generated on every pull for app, webhook, workflow action/trigger, conversation provider, subscription, and usage-based JSON. |
+| `.ghl/schemas/*.schema.json` | Offline schemas generated on every pull for app, webhook, workflow action/trigger, conversation provider, subscription, usage-based, and external-auth JSON. |
 | `.vscode/settings.json` | VS Code schema associations created on pull when no settings file exists; existing settings are preserved. |
 | `.ghl/state.json` | Sanitized last-pull baseline used for three-way conflict detection. Keep it with the workspace and do not edit it. |
 | `.ghl/workflow-actions-state.json` | Sanitized workflow-action baseline used for separate three-way conflict detection. Do not edit it. |
 | `.ghl/workflow-triggers-state.json` | Sanitized workflow-trigger baseline used for separate three-way conflict detection. Do not edit it. |
 | `.ghl/conversations-providers-state.json` | Conversation provider baseline used for separate three-way conflict detection. Do not edit it. |
 | `.ghl/billing-state.json` | App-level subscription-plan and usage-meter baseline used for separate three-way conflict detection. Do not edit it. |
+| `.ghl/external-auth-state.json` | Redacted external-auth baseline and version-lineage capability locks. Do not edit it. |
 | `AGENTS.md` | GHL workspace rules and a complete command reference for AI coding agents. |
 | `CLAUDE.md` | The same workspace rules and command reference, addressed specifically to Claude Code. |
 | `HIGHLEVEL_APP.md` | Structural guide covering workspace files, app configuration sections, exclusions, version binding, and the local synchronization workflow. |
 
 CLI-managed declarations and toolchain configuration contain the marker `Auto generated by @gohighlevel/marketplace-cli` and instructions to run `ghl app types`; regenerate these files instead of editing them. The marker has no timestamp, so identical inputs produce stable output and clean diffs.
 
-These files contain configuration, not credentials. Client secrets, SSO keys, review test credentials, password defaults, and secret-bearing external-auth values are never exported. Custom workflow action and trigger headers are exported as `${remote}` so a later push preserves the portal value without exposing it; use `${env:VARIABLE_NAME}` to inject a replacement at push time. Standard content-negotiation headers such as `Content-Type` may remain literal. Server-owned analytics, timestamps, install counts, and review workflow state are also excluded. The manifests use schema version `1`, deterministic formatting, atomic writes, and mode 0644; CLI baselines use mode 0600.
+These files contain configuration, not credentials. Client secrets, SSO keys, review test credentials, password defaults, and secret-bearing external-auth values are never exported. External-auth and custom workflow headers use `${remote}` so a later push preserves the portal value without exposing it; use `${env:VARIABLE_NAME}` to inject a replacement at push time. Standard content-negotiation headers such as `Content-Type` may remain literal. Server-owned analytics, timestamps, install counts, and review workflow state are also excluded. The manifests use schema version `1`, deterministic formatting, atomic writes, and mode 0644; CLI baselines use mode 0600.
 
-The portal is the source of truth. `ghl app diff` performs a three-way comparison between the last pull, local JSON, and the current portal version. `ghl app push` first runs local validation, aborts before authentication when validation fails, rejects same-field conflicts, merges non-overlapping set changes, preserves other portal changes, and calls only the API sections owning local changes. Scope or webhook edits read only the current catalogs required to validate those edits before mutation. Billing resources use the independent `ghl app billing validate`, `diff`, and `push` lifecycle so app-profile and billing APIs are never called unnecessarily. After a successful push the CLI verifies remote fields and refreshes the corresponding manifests and baseline. Use `--dry-run` to see an API plan without changing remote or local state.
+The portal is the source of truth. `ghl app diff` performs a three-way comparison between the last pull, local JSON, and the current portal version. `ghl app push` first runs local validation, aborts before authentication when validation fails, rejects same-field conflicts, merges non-overlapping set changes, preserves other portal changes, and calls only the API sections owning local changes. Scope or webhook edits read only the current catalogs required to validate those edits before mutation. Billing and external-auth resources use independent `validate`, `diff`, and `push` lifecycles so unrelated APIs are never called unnecessarily. After a successful push the CLI verifies remote fields and refreshes the corresponding manifests and baseline. Use `--dry-run` to see an API plan without changing remote or local state.
 
 Webhook mutation shortcuts follow the same workspace contract: `url`, `subscribe`, and `unsubscribe` require an app folder (or `--directory`), validate the complete change, write `src/webhooks/ghl-webhooks.json` first, update only webhook settings remotely, verify the result, and then advance the baseline. A confirmed API rejection restores the JSON. If a lost response leaves the remote result uncertain, the desired JSON remains as a visible pending change for `ghl app diff` and `ghl app push`; the CLI never hides an unverified mutation by blindly rolling it back.
 
@@ -178,7 +184,7 @@ Subscription plans and usage meters are app-scoped rather than tied to one app v
 | `ghl app list` | List apps. Flags: `--search <text>`, `--limit <n>` (default 50), `--skip <n>`, `--json`. |
 | `ghl app create` | Create an app in the portal, create its local JSON folder, and select it. Interactive, or provide `--name`, `--type public\|private`, `--target sub-account\|agency`, and `--listing white-label\|standard`; sub-account targets also require `--installer everyone\|agency-only`. Local flags: `--directory <parent>`, `--folder <name>`. |
 | `ghl app pull [appId]` | Refresh the current workspace using its `ghl-app.json`, or create one for an existing app. JSON Schemas and editor associations are always generated; `--with-types` additionally generates TypeScript declarations and project integration. Action conflicts stop refresh; `--force` accepts portal JavaScript. Other flags: `--version <versionId\|semver>`, `--directory <parent>`, `--folder <name>`, `--json`. |
-| `ghl app types` | Generate `ghl-app.d.ts`, workflow-action sandbox/version declarations when actions exist, project integration, all six JSON Schemas, and VS Code associations without authentication. Flags: `--directory <app-folder>`, `--output <file.d.ts>`, `--json`. |
+| `ghl app types` | Generate `ghl-app.d.ts`, workflow-action sandbox/version declarations when actions exist, project integration, all seven JSON Schemas, and VS Code associations without authentication. Flags: `--directory <app-folder>`, `--output <file.d.ts>`, `--json`. |
 | `ghl app validate` | Validate the local workspace without authentication or API calls. Use `--directory <app-folder>`; `--json-schema` prints the app draft-07 schema, with `--schema <config>` selecting another supported configuration; `--remote` runs the separate server publish-readiness checklist. |
 | `ghl app diff` | Read the current portal version and show local changes, portal-only changes, conflicts, and the minimal API section plan. Flags: `--directory <app-folder>`, `--json`. |
 | `ghl app push` | Validate, three-way merge, and push only changed sections; then verify and refresh local state. Flags: `--directory <app-folder>`, `--dry-run`, `--json`. |
@@ -209,8 +215,8 @@ All section editors are interactive with current values prefilled, or fully flag
 
 | Command | Description |
 |---|---|
-| `ghl app scopes` | Show current scopes. |
-| `ghl app scopes add [scopes...]` | Add scopes. No args on a terminal → searchable picker of the scope catalog (filtered to your app's user types). First-ever auth save must include a redirect URI (`--redirect <url>` or prompted). Sensitive scopes (`users.write`, `locations.write`) require confirmation (`--force` in scripts). |
+| `ghl app scopes` | Show required and optional scopes. `--json` returns `scopes` (required) and `optionalScopes`. |
+| `ghl app scopes add [scopes...]` | Add scopes on a draft. `--optional` marks them installer-deselectable; `--required` makes them required again. New scopes default to required; existing optional scopes stay optional unless explicitly reclassified. No args on a terminal → searchable scope picker filtered to the app target. First auth save needs `--redirect <url>` (or prompted). Sensitive scopes require confirmation (`--force` in scripts). |
 | `ghl app scopes remove [scopes...]` | Remove scopes (picker when omitted). Webhook events unlocked only by removed scopes are unsubscribed in the same save — confirmed first (`--force` in scripts). |
 | `ghl app redirect` | Show redirect URIs. |
 | `ghl app redirect add [urls...]` | Add redirect URIs (prompted when omitted). HTTP is allowed (local development); white-label-friendly apps cannot use GHL-branded URLs. |
@@ -222,6 +228,14 @@ All section editors are interactive with current values prefilled, or fully flag
 | `ghl app keys default [keyId]` | Mark a key as default (picker when omitted). |
 | `ghl app sso-key` | Generate or rotate the SSO key (confirms rotation; masked and retained for one later reveal). Scripts must pass `--force --reveal`; that immediate display is the only display. |
 
+Scope classification is also editable in `ghl-app.json`: `oauth.allowedScopes` contains required scopes and `oauth.optionalScopes` contains optional scopes. Use `ghl app validate`, `ghl app diff`, and `ghl app push` to validate and synchronize draft changes. A scope must appear in only one list. The current settings API requires at least one required scope. Keep scopes required when your app cannot function without them; installers may decline optional scopes.
+
+```sh
+ghl app scopes add contacts.readonly locations.readonly --optional --app <app-id>
+ghl app scopes add contacts.readonly --required --app <app-id>
+ghl app scopes --app <app-id> --json
+```
+
 ### Webhooks
 
 | Command | Description |
@@ -231,6 +245,19 @@ All section editors are interactive with current values prefilled, or fully flag
 | `ghl app webhook events` | List events your current scopes unlock. |
 | `ghl app webhook subscribe [events...]` | Update local JSON first, then subscribe to scope-compatible events (searchable picker when omitted). `--url` sets a per-event override URL. |
 | `ghl app webhook unsubscribe [events...]` | Update local JSON first, then unsubscribe (picker of current subscriptions when omitted). |
+
+### External authentication
+
+External authentication uses `src/external-auth/config.json` to represent all three portal steps: choose Basic or OAuth 2, configure every request/capability/identity option, and test the saved provider flow. Pull redacts OAuth client credentials, password defaults, authorization headers, and sensitive request values to `${remote}`. Commit-safe replacements use `${env:VARIABLE_NAME}` and are resolved only in memory during push.
+
+| Command | Description |
+|---|---|
+| `ghl app external-auth` | Show the remote configuration in redacted form, including authentication type, installation fields, capabilities, and version-lineage locks. |
+| `ghl app external-auth pull` | Refresh `config.json`, its generated guide, and the private redacted conflict baseline. |
+| `ghl app external-auth validate` | Validate schema, conditional fields, code syntax/size, templates, secret references, public URLs, XSS, header injection, and capability locks without authentication. |
+| `ghl app external-auth diff` | Three-way comparison of local, last-pull, and portal configuration with exact changed paths and conflicts. |
+| `ghl app external-auth push` | Resolve secret references in memory, update only a draft version, refetch, verify, and advance the redacted baseline. Supports `--dry-run`. |
+| `ghl app external-auth test` | Run the saved Basic verification request or OAuth 2 browser flow. Use `--input-file` for field values and `--no-browser` to print the authorization URL; returned credentials are redacted. |
 
 ### Workflow actions
 
