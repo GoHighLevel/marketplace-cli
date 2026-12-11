@@ -60,12 +60,16 @@ export function detectPackageManager(
   return packageManagerFromUserAgent(userAgent) ?? 'npm'
 }
 
-export function buildUpdateInvocation(packageManager: PackageManager, platform = process.platform): UpdateInvocation {
-  const registry = `--registry=${NPM_REGISTRY}`
+export function buildUpdateInvocation(
+  packageManager: PackageManager,
+  platform = process.platform,
+  registry = NPM_REGISTRY
+): UpdateInvocation {
+  const registryArg = `--registry=${registry}`
   const argsByManager: Record<PackageManager, string[]> = {
-    npm: ['install', '--global', MARKETPLACE_CLI_LATEST, registry],
-    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST, registry],
-    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST, registry],
+    npm: ['install', '--global', MARKETPLACE_CLI_LATEST, registryArg],
+    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST, registryArg],
+    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST, registryArg],
     bun: ['add', '--global', MARKETPLACE_CLI_LATEST],
     volta: ['install', MARKETPLACE_CLI_LATEST]
   }

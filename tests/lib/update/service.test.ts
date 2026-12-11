@@ -55,6 +55,12 @@ describe('CLI self-update', () => {
     expect(invocation.shell).toBe(false)
   })
 
+  it('installs from a mirror when one is given', () => {
+    expect(formatUpdateInvocation(buildUpdateInvocation('yarn', 'darwin', 'https://npm.example.com/'))).toBe(
+      'yarn global add @gohighlevel/marketplace-cli@latest --registry=https://npm.example.com/'
+    )
+  })
+
   it('runs Windows package-manager shims through the shell with fixed arguments', () => {
     expect(buildUpdateInvocation('npm', 'win32')).toEqual({
       command: 'npm',
