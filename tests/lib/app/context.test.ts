@@ -28,7 +28,7 @@ function fakeClient(apps: Array<Record<string, unknown>>, profileName = 'default
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-ctx-'))
-  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', configDir: dir }
+  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', conversationsUrl: '', configDir: dir }
 })
 
 afterEach(async () => {

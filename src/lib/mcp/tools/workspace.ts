@@ -37,6 +37,7 @@ import { defineTool, textResult, type ToolContext, type Toolset } from '../tool.
 const MODULE_LABELS: Readonly<Record<WorkspaceModuleName, string>> = {
   actions: 'Workflow actions',
   triggers: 'Workflow triggers',
+  conversationProviders: 'Conversation providers',
   billing: 'Billing plans and meters',
   app: 'App (ghl-app.json, webhooks)'
 }
@@ -186,9 +187,13 @@ function pushApprovalMessage(check: WorkspaceCheck): string {
       ].join('\n')
     )
   const secrets = check.modules.flatMap(module => module.secretTargets)
+  const providersChange = check.modules.some(
+    module => module.name === 'conversationProviders' && module.localChanges.length > 0
+  )
   return [
     `Push these changes from ${check.directory} to app ${check.appId} (version ${check.versionId})?`,
     ...changes,
+    ...(providersChange ? ['Conversation provider changes apply to installed sub-accounts immediately.'] : []),
     ...(secrets.length > 0
       ? ['Header secrets sent to new destinations:', ...secrets.map(secret => `- ${oneLine(secret, 300)}`)]
       : [])
@@ -390,7 +395,7 @@ export function workspaceToolset(config: CliConfig): Toolset {
         name: 'check-workspace',
         title: 'Validate an app workspace and compare it with the portal',
         description:
-          'Validates every file of a local app workspace (app, webhooks, workflow actions and triggers, billing) and compares it with the developer portal: local changes, portal changes, conflicts, and the push commands. Lists the workspaces below a folder that is not one.',
+          'Validates every file of a local app workspace (app, webhooks, workflow actions and triggers, conversation providers, billing) and compares it with the developer portal: local changes, portal changes, conflicts, and the push commands. Lists the workspaces below a folder that is not one.',
         input: checkInput,
         annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
         run: async ({ directory, remote }) => {
@@ -426,7 +431,7 @@ export function workspaceToolset(config: CliConfig): Toolset {
         name: 'push-workspace',
         title: 'Push a reviewed workspace plan to the portal',
         description:
-          'Applies the plan check-workspace returned (app, webhooks, workflow actions and triggers, billing) in the order the portal requires, verifies it, and updates the local baseline. Refuses if anything changed since the plan was made.',
+          'Applies the plan check-workspace returned (app, webhooks, workflow actions and triggers, conversation providers, billing) in the order the portal requires, verifies it, and updates the local baseline. Refuses if anything changed since the plan was made.',
         input: pushInput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         run: async ({ directory, planId }, { confirm }) => {

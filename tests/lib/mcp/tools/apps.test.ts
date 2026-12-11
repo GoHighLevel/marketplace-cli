@@ -58,6 +58,19 @@ const APP_ROUTES = {
     actions: [{ _id: 'a', actionId: 'send_sms', name: 'Send SMS', version: '1.0', status: 'published' }]
   },
   [`GET ${OAUTH}/clients/app-1/triggers`]: { triggers: [] },
+  [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: {
+    conversationProviders: [
+      {
+        _id: 'provider-1',
+        name: 'Acme SMS',
+        type: 'SMS',
+        deliveryUrl: 'https://acme.example.com/sms',
+        isCustom: true
+      },
+      { _id: 'provider-2', name: 'Acme Call', type: 'Call', deliveryUrl: 'https://acme.example.com/call' }
+    ],
+    count: 2
+  },
   [`GET ${API}/app/app-1/version-1/pre-submit-validation`]: {
     success: false,
     mandatoryFields: { name: true, logo: false, tagline: false, previewImages: false, constructor: false }
@@ -84,6 +97,7 @@ describe('get-app', () => {
         'Support: email support@acme.example.com; website https://acme.example.com/support; docs https://docs.acme.example.com; terms https://acme.example.com/terms; privacy https://acme.example.com/privacy.',
         'Workflow actions: Send SMS 1.0 published.',
         'Workflow triggers: none.',
+        'Conversation providers: Acme SMS (SMS, custom), Acme Call (Call).',
         'Publish readiness: missing logo (update-media logo); tagline (ghl-app.json basicInfo.tagline); previewImages (update-media screenshots, 3+ for the agency profile); constructor.',
         'Next version: 1.1.0 (latest live 1.0.0).',
         'Next: set the ghl-app.json fields in the app workspace (pull-app creates one), then check-workspace and push-workspace.'
@@ -179,7 +193,8 @@ const PULL_ROUTES = {
   [`GET ${OAUTH}/clients/app-1/actions`]: { actions: [] },
   [`GET ${OAUTH}/clients/app-1/triggers`]: { triggers: [] },
   [`GET ${API}/billing/clients/app-1/plans`]: [],
-  [`GET ${API}/billing/usage/app-1/meter`]: []
+  [`GET ${API}/billing/usage/app-1/meter`]: [],
+  [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: { conversationProviders: [], count: 0 }
 }
 
 describe('create-app', () => {
@@ -270,7 +285,7 @@ describe('pull-app', () => {
     expect(textOf(await pull({ appId: 'app-1', directory: parent }))).toBe(
       [
         `Pulled "Acme CRM" 1.0.0 draft (appId app-1, versionId version-1) into ${directory}.`,
-        'No workflow actions, triggers, or billing plans yet.',
+        'No workflow actions, triggers, conversation providers, or billing plans yet.',
         'Other versions: 0.9.0 live (version-0). Pass version to pull one instead.',
         'Next: edit the files (rules: search-docs kind "cli"), then call check-workspace.'
       ].join('\n')

@@ -10,10 +10,18 @@ import type { CliConfig } from '../../src/lib/config/environment.js'
 export const API = 'https://api.test/marketplace'
 export const OAUTH = 'https://oauth.test'
 export const WORKFLOWS = 'https://workflows.test/workflows-marketplace'
+export const CONVERSATIONS = 'https://conversations.test/conversations'
 
 export async function portalConfig(): Promise<CliConfig> {
   const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-portal-'))
-  return { portalUrl: 'https://portal.test', apiUrl: API, oauthUrl: OAUTH, workflowsUrl: WORKFLOWS, configDir }
+  return {
+    portalUrl: 'https://portal.test',
+    apiUrl: API,
+    oauthUrl: OAUTH,
+    workflowsUrl: WORKFLOWS,
+    conversationsUrl: CONVERSATIONS,
+    configDir
+  }
 }
 
 export function unsignedJwt(payload: Record<string, unknown>): string {

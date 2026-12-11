@@ -19,7 +19,7 @@ function context(dir = configDir): AppContext {
   } as unknown as ApiClient
   return {
     client,
-    config: { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', configDir: dir },
+    config: { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', conversationsUrl: '', configDir: dir },
     selected: { appId: 'app-1', versionId: 'version-1' },
     version: completeAppVersion({
       clientKeys: [

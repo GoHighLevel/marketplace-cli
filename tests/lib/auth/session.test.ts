@@ -24,7 +24,14 @@ let config: CliConfig
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-session-'))
-  config = { portalUrl: '', apiUrl: '', oauthUrl: 'https://oauth.test', workflowsUrl: '', configDir: dir }
+  config = {
+    portalUrl: '',
+    apiUrl: '',
+    oauthUrl: 'https://oauth.test',
+    workflowsUrl: '',
+    conversationsUrl: '',
+    configDir: dir
+  }
 })
 
 afterEach(async () => {

@@ -18,6 +18,7 @@ import {
 import { type BillingWorkspace, loadBillingWorkspace } from './workspace.js'
 import { validateBillingSubscriptionManifest, validateBillingUsageManifest } from './schema.js'
 import { getConfig } from '../config/environment.js'
+import { loadConversationProvidersWorkspaceIfPresent } from '../conversations-providers/workspace.js'
 import { loadWorkflowActionsWorkspaceIfPresent } from '../workflows/actions/workspace.js'
 import { loadWorkflowTriggersWorkspaceIfPresent } from '../workflows/triggers/workspace.js'
 
@@ -69,15 +70,22 @@ export async function loadBillingRemoteContext(options: {
   }
 }
 
-async function workflowKeys(directory: string): Promise<{
+// Provider files are read only when a new provider meter needs them.
+async function workflowKeys(
+  directory: string,
+  includeProviders: boolean
+): Promise<{
   actionKeys?: Set<string>
   triggerKeys?: Set<string>
   registeredActionKeys?: Set<string>
   registeredTriggerKeys?: Set<string>
+  providerIds?: Set<string>
+  registeredProviderIds?: Set<string>
 }> {
-  const [actions, triggers] = await Promise.all([
+  const [actions, triggers, providers] = await Promise.all([
     loadWorkflowActionsWorkspaceIfPresent(directory),
-    loadWorkflowTriggersWorkspaceIfPresent(directory)
+    loadWorkflowTriggersWorkspaceIfPresent(directory),
+    includeProviders ? loadConversationProvidersWorkspaceIfPresent(directory) : undefined
   ])
   return {
     ...(actions
@@ -90,6 +98,14 @@ async function workflowKeys(directory: string): Promise<{
       ? {
           triggerKeys: new Set(triggers.manifest.triggers.map(trigger => trigger.key)),
           registeredTriggerKeys: new Set(triggers.state.baseline.triggers.map(trigger => trigger.key))
+        }
+      : {}),
+    ...(providers
+      ? {
+          providerIds: new Set(providers.manifest.providers.flatMap(provider => (provider.id ? [provider.id] : []))),
+          registeredProviderIds: new Set(
+            providers.state.baseline.providers.flatMap(provider => (provider.id ? [provider.id] : []))
+          )
         }
       : {})
   }
@@ -104,7 +120,14 @@ export async function validateLocalBillingIntent(
     desired?: BillingSnapshot
   } = {}
 ): Promise<string[]> {
-  const keys = await workflowKeys(workspace.directory)
+  const desired = options.desired ?? {
+    subscriptions: workspace.subscriptions,
+    usage: workspace.usage
+  }
+  const keys = await workflowKeys(
+    workspace.directory,
+    desired.usage.meters.some(meter => meter.productType === 'conversation_provider' && !meter.id)
+  )
   const subscriptionPlan =
     options.subscriptionPlan ??
     planBillingSubscriptionSync(
@@ -116,10 +139,6 @@ export async function validateLocalBillingIntent(
     options.usagePlan ??
     planBillingUsageSync(workspace.state.usageBaseline, workspace.usage, workspace.state.usageBaseline)
   const version = options.remoteVersion
-  const desired = options.desired ?? {
-    subscriptions: workspace.subscriptions,
-    usage: workspace.usage
-  }
   const subscriptionOptions = {
     billingType: version?.billingType ?? workspace.app.billing.billingType,
     status: version?.status ?? workspace.app.status,
@@ -145,6 +164,14 @@ export async function validateLocalBillingIntent(
   if (desired.usage.meters.some(meter => meter.productType === 'workflow_action') && !keys.actionKeys) {
     componentStateErrors.push(
       'Workflow action meters require synchronized action state; run `ghl app actions pull` first.'
+    )
+  }
+  if (
+    desired.usage.meters.some(meter => meter.productType === 'conversation_provider' && !meter.id) &&
+    !keys.providerIds
+  ) {
+    componentStateErrors.push(
+      'New conversation provider meters require synchronized provider state; run `ghl app conversation-providers pull` first.'
     )
   }
   if (desired.usage.meters.some(meter => meter.productType === 'workflow_trigger') && !keys.triggerKeys) {

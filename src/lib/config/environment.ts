@@ -8,6 +8,7 @@ export interface CliConfig {
   apiUrl: string
   oauthUrl: string
   workflowsUrl: string
+  conversationsUrl: string
   configDir: string
 }
 
@@ -17,6 +18,7 @@ const DEFAULT_PORTAL_URL = 'https://marketplace.gohighlevel.com'
 const DEFAULT_API_URL = 'https://backend.leadconnectorhq.com/marketplace'
 const DEFAULT_OAUTH_URL = 'https://backend.leadconnectorhq.com/oauth'
 const DEFAULT_WORKFLOWS_URL = 'https://backend.leadconnectorhq.com/workflows-marketplace'
+const DEFAULT_CONVERSATIONS_URL = 'https://backend.leadconnectorhq.com/conversations'
 
 export function getConfig(): CliConfig {
   const valueFor = (name: string, fallback: string): string => {
@@ -32,6 +34,7 @@ export function getConfig(): CliConfig {
     apiUrl: valueFor('GHL_API_URL', DEFAULT_API_URL),
     oauthUrl: valueFor('GHL_OAUTH_URL', DEFAULT_OAUTH_URL),
     workflowsUrl: valueFor('GHL_WORKFLOWS_URL', DEFAULT_WORKFLOWS_URL),
+    conversationsUrl: valueFor('GHL_CONVERSATIONS_URL', DEFAULT_CONVERSATIONS_URL),
     configDir
   }
 }

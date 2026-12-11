@@ -30,6 +30,7 @@ beforeEach(async () => {
     apiUrl: 'https://api.test/marketplace',
     oauthUrl: 'https://oauth.test',
     workflowsUrl: 'https://workflows.test/workflows-marketplace',
+    conversationsUrl: 'https://conversations.test/conversations',
     configDir: dir
   }
 })
@@ -785,6 +786,78 @@ describe('ApiClient', () => {
       ['https://api.test/marketplace/billing/usage/app1/meter/meter-1/tier/tier-1', 'DELETE'],
       ['https://api.test/marketplace/billing/usage/app1/meter/meter-1', 'DELETE']
     ])
+  })
+
+  it('pages conversation providers and routes provider writes to the conversations service', async () => {
+    await saveProfile(dir, 'default', { accessToken: validJwt, teamId: 'team1' })
+    const provider = (index: number) => ({
+      _id: `provider-${index}`,
+      name: `Provider ${index}`,
+      type: 'SMS',
+      deliveryUrl: 'https://acme.example.com/sms',
+      isCustom: false,
+      alias: null,
+      oAuthClient: 'app1',
+      deleted: false
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ conversationProviders: Array.from({ length: 100 }, (_, index) => provider(index)), count: 101 })
+      )
+      .mockResolvedValueOnce(jsonResponse({ conversationProviders: [provider(100)], count: 101 }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, conversationProvider: provider(200) }))
+      .mockResolvedValue(jsonResponse({ success: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const client = new ApiClient(config)
+    await client.init()
+    expect(await client.listConversationProviders('app1')).toHaveLength(101)
+    const created = await client.createConversationProvider({
+      name: 'Provider 200',
+      type: 'SMS',
+      deliveryUrl: 'https://acme.example.com/sms',
+      isCustom: false,
+      oAuthClient: 'app1'
+    })
+    await client.updateConversationProvider('provider-200', {
+      name: 'Renamed',
+      deliveryUrl: 'https://acme.example.com'
+    })
+    await client.deleteConversationProvider('app1', 'provider-200')
+
+    expect(created._id).toBe('provider-200')
+    expect(fetchMock.mock.calls.map(([url, init]) => [String(url), init.method])).toEqual([
+      ['https://api.test/marketplace/app/app1/conversationProviders?limit=100&skip=0', 'GET'],
+      ['https://api.test/marketplace/app/app1/conversationProviders?limit=100&skip=100', 'GET'],
+      ['https://conversations.test/conversations/providers', 'POST'],
+      ['https://conversations.test/conversations/providers/provider-200', 'PUT'],
+      ['https://api.test/marketplace/app/app1/conversationProviders/provider-200', 'DELETE']
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({ oAuthClient: 'app1', type: 'SMS' })
+  })
+
+  it('rejects unexpected conversation provider responses', async () => {
+    await saveProfile(dir, 'default', { accessToken: validJwt, teamId: 'team1' })
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ conversationProviders: [{ name: 'No id' }], count: 1 }))
+        .mockResolvedValueOnce(jsonResponse({ success: true }))
+    )
+    const client = new ApiClient(config)
+    await client.init()
+    await expect(client.listConversationProviders('app1')).rejects.toThrow(/unexpected response/)
+    await expect(
+      client.createConversationProvider({
+        name: 'x',
+        type: 'SMS',
+        deliveryUrl: 'https://acme.example.com',
+        isCustom: false,
+        oAuthClient: 'app1'
+      })
+    ).rejects.toThrow(/unexpected response/)
   })
 
   it('accepts the nullable live-version fields returned for a first publish', async () => {

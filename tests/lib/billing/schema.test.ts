@@ -250,6 +250,54 @@ describe('usage billing validation', () => {
     )
   })
 
+  it('requires a conversation-provider meter to name a pushed provider', () => {
+    const manifest: BillingUsageManifest = {
+      schemaVersion: 1,
+      appId: 'app-1',
+      meters: [
+        {
+          productType: 'conversation_provider',
+          productId: 'provider-1',
+          productName: 'Acme SMS',
+          direction: 'outbound',
+          customPriceType: 'fixed',
+          usageUnit: 'message',
+          tiers: [{ name: 'Messages', minVolume: 0, maxVolume: null, pricePerUnit: 0.01, executionLimitPerCycle: 1000 }]
+        }
+      ]
+    }
+    const options = { appType: 'public', externalBilling: false, mutationRequested: true }
+    expect(
+      validateBillingUsageManifest(manifest, {
+        ...options,
+        providerIds: new Set(['provider-1']),
+        registeredProviderIds: new Set(['provider-1'])
+      })
+    ).toEqual([])
+    expect(
+      validateBillingUsageManifest(manifest, {
+        ...options,
+        providerIds: new Set(['provider-2']),
+        registeredProviderIds: new Set(['provider-1'])
+      })
+    ).toEqual([
+      'usage-based.json.meters[0].productId must be the id of a conversation provider in src/modules/conversations-providers.'
+    ])
+    expect(
+      validateBillingUsageManifest(manifest, {
+        ...options,
+        providerIds: new Set(['provider-1']),
+        registeredProviderIds: new Set()
+      })
+    ).toEqual([
+      'usage-based.json.meters[0].productId must reference a pushed conversation provider; push the provider first.'
+    ])
+    const existing = { ...manifest, meters: [{ ...manifest.meters[0], id: 'meter-1' }] }
+    expect(
+      validateBillingUsageManifest(existing, { ...options, providerIds: new Set(), registeredProviderIds: new Set() })
+    ).toEqual([])
+  })
+
   it('rejects conversation-provider direction gaps and app types hidden by the UI', () => {
     const manifest = usage()
     manifest.meters[0] = {

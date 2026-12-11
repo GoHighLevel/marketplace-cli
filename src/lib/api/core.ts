@@ -119,7 +119,9 @@ export class ApiClientCore {
             ? 'GHL_OAUTH_URL'
             : target === this.config.workflowsUrl
               ? 'GHL_WORKFLOWS_URL'
-              : 'GHL_API_URL'
+              : target === this.config.conversationsUrl
+                ? 'GHL_CONVERSATIONS_URL'
+                : 'GHL_API_URL'
         throw new Error(`Cannot reach ${url.origin}. Check your network connection or the ${override} setting.`)
       }
     }

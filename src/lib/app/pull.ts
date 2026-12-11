@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import type { AppVersion, VersionListItem } from '../api/types.js'
 import type { BillingWorkspaceResult } from '../billing/workspace.js'
+import type { ConversationProvidersWorkspaceResult } from '../conversations-providers/workspace.js'
 import { isRecord } from '../api/response.js'
 import { requireRegularFile } from './local-workspace.js'
 import { APP_MANIFEST_FILENAME, type AppWorkspaceResult } from './workspace.js'
@@ -37,6 +38,7 @@ export function buildPullFilesOutput(options: {
   actions?: WorkflowActionsWorkspaceResult
   triggers?: WorkflowTriggersWorkspaceResult
   billing?: BillingWorkspaceResult
+  conversationProviders?: ConversationProvidersWorkspaceResult
 }): Record<string, unknown> {
   const { guideFile: actionGuideFile, stateFile: workflowActionStateFile, ...actionFiles } = options.actions ?? {}
   const { guideFile: billingGuideFile, stateFile: billingStateFile, ...billingFiles } = options.billing ?? {}
@@ -44,7 +46,8 @@ export function buildPullFilesOutput(options: {
     ...options.app,
     ...(options.actions ? { ...actionFiles, actionGuideFile, workflowActionStateFile } : {}),
     ...(options.triggers ?? {}),
-    ...(options.billing ? { ...billingFiles, billingGuideFile, billingStateFile } : {})
+    ...(options.billing ? { ...billingFiles, billingGuideFile, billingStateFile } : {}),
+    ...(options.conversationProviders ?? {})
   }
 }
 

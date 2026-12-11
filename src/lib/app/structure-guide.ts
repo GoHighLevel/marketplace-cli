@@ -29,6 +29,7 @@ This directory is the local, code-friendly representation of one HighLevel marke
 │   │   ├── ghl-webhooks.schema.json
 │   │   ├── ghl-workflow-action.schema.json
 │   │   ├── ghl-workflow-trigger.schema.json
+│   │   ├── ghl-conversation-provider.schema.json
 │   │   ├── ghl-subscription.schema.json
 │   │   └── ghl-usage-based.schema.json
 │   ├── types/
@@ -39,6 +40,7 @@ This directory is the local, code-friendly representation of one HighLevel marke
 │   ├── state.json
 │   ├── workflow-actions-state.json
 │   ├── workflow-triggers-state.json
+│   ├── conversations-providers-state.json
 │   └── billing-state.json
 └── src/
     ├── billing/
@@ -48,6 +50,9 @@ This directory is the local, code-friendly representation of one HighLevel marke
     ├── webhooks/
     │   └── ghl-webhooks.json
     └── modules/
+        ├── conversations-providers/
+        │   ├── HIGHLEVEL_CONVERSATION_PROVIDERS.md
+        │   └── <provider-name>.json
         └── workflows/
             ├── actions/
             │   ├── HIGHLEVEL_WORKFLOW_ACTIONS.md
@@ -59,7 +64,7 @@ This directory is the local, code-friendly representation of one HighLevel marke
                 └── <trigger-name>.json
 \`\`\`
 
-- The \`billing\`, \`webhooks\`, \`actions\`, \`triggers\`, and action \`code\` directories are created only when their corresponding configuration exists.
+- The \`billing\`, \`webhooks\`, \`conversations-providers\`, \`actions\`, \`triggers\`, and action \`code\` directories are created only when their corresponding configuration exists.
 - Every pull writes \`.ghl/schemas/\`, adds \`$schema\` references to generated JSON, and creates \`.vscode/settings.json\` when absent. Add \`--with-types\` to generate \`ghl-app.d.ts\`, action declarations, and TypeScript project integration.
 - **\`ghl-app.json\`**: Supported app metadata and the app/version binding used by local commands.
 - **\`ghl-app.d.ts\`**: Readonly declarations for TypeScript or JavaScript tooling that explicitly imports the generated interfaces; JSON files are validated by the schemas instead.
@@ -74,11 +79,14 @@ This directory is the local, code-friendly representation of one HighLevel marke
 - **\`src/modules/workflows/actions/HIGHLEVEL_WORKFLOW_ACTIONS.md\`**: Detailed action schema, naming, validation, and synchronization reference.
 - **\`src/modules/workflows/triggers/<trigger-name>.json\`**: One JSON file per trigger, including every trigger-owned version and the filename-derived \`key\`.
 - **\`src/modules/workflows/triggers/HIGHLEVEL_WORKFLOW_TRIGGERS.md\`**: Complete trigger schema, callback, execution, validation, and synchronization reference.
+- **\`src/modules/conversations-providers/<provider-name>.json\`**: One JSON file per conversation provider. The filename is local only; the portal assigns \`id\` on the first push.
+- **\`src/modules/conversations-providers/HIGHLEVEL_CONVERSATION_PROVIDERS.md\`**: Provider fields, immutable fields, prerequisites, and synchronization reference.
 - **\`src/billing/subscription.json\`**: App-level marketplace plans; amounts and durations become immutable after creation.
 - **\`src/billing/usage-based.json\`**: App-level usage meters and one or more non-overlapping price tiers.
 - **\`src/billing/HIGHLEVEL_BILLING.md\`**: Complete billing field, validation, versioning, and synchronization reference.
 - **\`.ghl/workflow-actions-state.json\`**: Separate last-pull baseline for workflow-action conflict detection. It is CLI-managed and must not be edited.
 - **\`.ghl/workflow-triggers-state.json\`**: Separate last-pull baseline for workflow-trigger conflict detection. It is CLI-managed and must not be edited.
+- **\`.ghl/conversations-providers-state.json\`**: Separate last-pull baseline for conversation-provider conflict detection. It is CLI-managed and must not be edited.
 - **\`.ghl/billing-state.json\`**: Separate app-level subscription and meter baseline. It is CLI-managed and must not be edited.
 - **\`.ghl/schemas/*.schema.json\`**: Offline draft-07 schemas used for autocomplete and structural JSON validation.
 - **\`.vscode/settings.json\`**: Schema associations created only when type/schema generation is requested and the file does not already exist; existing editor settings are preserved.
@@ -163,6 +171,10 @@ The filename uses lowercase letters, numbers, and hyphens; hyphens map to unders
 
 Trigger callback, external-option, and dynamic-filter headers use the same \`\${remote}\` and \`\${env:GHL_VARIABLE_NAME}\` secret-reference rules as actions. The app must target locations and configure the \`workflows.readonly\` scope, a redirect URI, and a client key before triggers can be pushed or published.
 
+### Conversation providers
+
+Each JSON file under \`src/modules/conversations-providers/\` contains one SMS, Email, or Call provider that delivers outbound messages to the app's \`deliveryUrl\`. Providers belong to the app, not to a version: a push changes every installed sub-account immediately, without marketplace review. \`type\` and \`isCustom\` cannot change after creation. Creating a provider requires a client key, a redirect URI, scopes, and the \`Location\` user type. Read \`src/modules/conversations-providers/HIGHLEVEL_CONVERSATION_PROVIDERS.md\` for every field.
+
 ## Intentionally excluded configuration
 
 The local app model currently excludes external authentication, external configuration, MCP configuration, custom pages, secrets, credentials, install analytics, timestamps, and marketplace review workflow state. Manage excluded portal features through their dedicated CLI command when one exists or through the developer portal.
@@ -184,6 +196,8 @@ An app can have multiple versions in the portal, but one local workspace represe
 For workflow actions, run \`ghl app actions validate\`, \`ghl app actions diff\`, and \`ghl app actions push\`. Use \`ghl app actions publish <key>\` only after the action push is clean.
 
 For workflow triggers, run \`ghl app triggers validate\`, \`ghl app triggers diff\`, and \`ghl app triggers push\`. Use \`ghl app triggers publish <key>\` only after the trigger push is clean.
+
+For conversation providers, run \`ghl app conversation-providers validate\`, \`ghl app conversation-providers diff\`, and \`ghl app conversation-providers push\`.
 
 If the same field changed locally and in the portal, push stops without overwriting either value. Pull the portal version and then reapply the intended local change.
 

@@ -85,6 +85,9 @@
       "app:triggers": {
         "description": "JSON-first workflow triggers, trigger versions, validation, and synchronization"
       },
+      "app:conversation-providers": {
+        "description": "JSON-first conversation providers (custom SMS, email, and call delivery), validation, and synchronization"
+      },
       "app:pricing": {
         "description": "Billing model (free, paid, freemium) and pricing plans"
       },

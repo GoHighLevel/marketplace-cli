@@ -2,6 +2,7 @@ import { buildManagedCommandReference } from '../app/command-reference.js'
 import { getJsonSchema, JSON_SCHEMA_NAMES, type JsonSchemaName } from '../app/json-schema.js'
 import { buildHighLevelAppGuide } from '../app/structure-guide.js'
 import { buildBillingGuide } from '../billing/guide.js'
+import { buildConversationProvidersGuide } from '../conversations-providers/guide.js'
 import { CodedError } from '../shared/errors.js'
 import { buildWorkflowActionsGuide } from '../workflows/actions/guide.js'
 import { buildWorkflowTriggersGuide } from '../workflows/triggers/guide.js'
@@ -23,6 +24,7 @@ const CLI_GUIDES: Readonly<Record<string, () => string>> = {
   'workflow-actions': buildWorkflowActionsGuide,
   'workflow-triggers': buildWorkflowTriggersGuide,
   billing: buildBillingGuide,
+  'conversation-providers': buildConversationProvidersGuide,
   commands: () => `# HighLevel CLI command reference\n\n${buildManagedCommandReference()}`
 }
 
@@ -31,6 +33,7 @@ const SCHEMA_FILES: Readonly<Record<JsonSchemaName, string>> = {
   webhooks: 'src/webhooks/ghl-webhooks.json',
   'workflow-action': 'src/modules/workflows/actions/<name>.json',
   'workflow-trigger': 'src/modules/workflows/triggers/<name>.json',
+  'conversation-provider': 'src/modules/conversations-providers/<name>.json',
   subscription: 'src/billing/subscription.json',
   'usage-based': 'src/billing/usage-based.json'
 }

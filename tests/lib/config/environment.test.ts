@@ -10,12 +10,14 @@ describe('getConfig', () => {
     vi.stubEnv('GHL_API_URL', undefined)
     vi.stubEnv('GHL_OAUTH_URL', undefined)
     vi.stubEnv('GHL_WORKFLOWS_URL', undefined)
+    vi.stubEnv('GHL_CONVERSATIONS_URL', undefined)
 
     expect(getConfig()).toMatchObject({
       portalUrl: 'https://marketplace.gohighlevel.com',
       apiUrl: 'https://backend.leadconnectorhq.com/marketplace',
       oauthUrl: 'https://backend.leadconnectorhq.com/oauth',
-      workflowsUrl: 'https://backend.leadconnectorhq.com/workflows-marketplace'
+      workflowsUrl: 'https://backend.leadconnectorhq.com/workflows-marketplace',
+      conversationsUrl: 'https://backend.leadconnectorhq.com/conversations'
     })
   })
 
