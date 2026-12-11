@@ -10,7 +10,7 @@ import {
   unknownProperties
 } from '../../shared/schema-primitives.js'
 import { WORKFLOW_FIELD_KEY_MAX_LENGTH, isWorkflowFieldKey } from '../../shared/value-validation.js'
-import { WORKFLOW_ACTION_FIELD_TYPES, WORKFLOW_ACTION_INTERNAL_REFERENCES } from '../contract.js'
+import { WORKFLOW_ACTION_FIELD_TYPES, WORKFLOW_ACTION_INTERNAL_REFERENCES, forbidsValidations } from '../contract.js'
 import { validateFunctionExpression, validateRules } from './code.js'
 import { validateDynamicFieldsConfig, validateDynamicSource, validateFetchOptions, validateOptions } from './sources.js'
 
@@ -213,7 +213,7 @@ export function validateInput(
       optionalString(input.value, `${path}.value`, errors)
     }
   }
-  if (input.validations !== undefined && ['DYNAMIC', 'custom-html'].includes(String(input.fieldType))) {
+  if (input.validations !== undefined && forbidsValidations(input.fieldType)) {
     errors.push(`${path}.validations are not supported for ${input.fieldType} inputs.`)
   }
   const selectTypes = ['select', 'multiselect', 'radio']

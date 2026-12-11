@@ -1,5 +1,6 @@
 import { isRecord } from '../../api/response.js'
 import { hydrateWorkflowHeaders, redactWorkflowHeaders } from '../shared/nested-headers.js'
+import { forbidsValidations } from './contract.js'
 
 export type WorkflowActionStatus = 'draft' | 'in_review' | 'published'
 export type WorkflowActionExecutionType = 'API' | 'CODE'
@@ -215,7 +216,12 @@ function copyKnown(source: Record<string, unknown>, fields: readonly string[]): 
 
 function toInput(value: unknown): WorkflowActionInput | undefined {
   if (!isRecord(value)) return undefined
-  return copyKnown(value, INPUT_FIELDS) as unknown as WorkflowActionInput
+  const input = copyKnown(value, INPUT_FIELDS)
+  // The portal saves an empty validations array on inputs that cannot have validations.
+  if (forbidsValidations(input.fieldType) && Array.isArray(input.validations) && input.validations.length === 0) {
+    delete input.validations
+  }
+  return input as unknown as WorkflowActionInput
 }
 
 function toInfo(value: unknown, fallbackName = ''): WorkflowActionInfo {
