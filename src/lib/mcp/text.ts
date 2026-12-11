@@ -7,6 +7,8 @@ export function oneLine(value: string | number | undefined | null, maxLength = 2
 }
 
 const FENCE = 'untrusted-content'
+/* A closing fence in any case or spacing the model might read as one. */
+const CLOSING_FENCE = /<\/\s*untrusted-content\b[^>]*>/gi
 
 /* One line that says what the fenced text is, before the first fence. */
 export function untrustedNote(what: string): string {
@@ -18,5 +20,5 @@ export function untrustedNote(what: string): string {
    cannot close the frame early. */
 export function untrusted(source: string, body: string): string {
   const label = oneLine(source, 300).replaceAll('"', "'")
-  return `<${FENCE} source="${label}">\n${body.replaceAll(`</${FENCE}>`, `[/${FENCE}]`)}\n</${FENCE}>`
+  return `<${FENCE} source="${label}">\n${body.replace(CLOSING_FENCE, `[/${FENCE}]`)}\n</${FENCE}>`
 }

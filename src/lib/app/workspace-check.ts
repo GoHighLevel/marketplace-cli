@@ -107,7 +107,15 @@ const PLAN_ID_LENGTH = 12
 
 /* App fields that redirect traffic or widen access: pushing a change to one
    needs the user's direct approval, never a client's standing approval. */
-const SENSITIVE_APP_PATHS = ['oauth.allowedScopes', 'oauth.redirectUris', 'oauth.defaults.redirectUrl', 'webhooks']
+/* Fields whose change widens access or redirects users, data, or payments. */
+const SENSITIVE_APP_PATHS = [
+  'oauth.allowedScopes',
+  'oauth.redirectUris',
+  'oauth.defaults.redirectUrl',
+  'webhooks',
+  'billing.externalBilling',
+  'billing.externalBillingUrl'
+]
 
 export function isSensitiveAppPath(path: string): boolean {
   return SENSITIVE_APP_PATHS.some(prefix => path === prefix || path.startsWith(`${prefix}.`))

@@ -217,11 +217,19 @@ describe('sensitive app changes', () => {
       'oauth.redirectUris',
       'oauth.defaults.redirectUrl',
       'webhooks.webhookUrl',
-      'webhooks.subscribedEvents.ContactCreate'
+      'webhooks.subscribedEvents.ContactCreate',
+      'billing.externalBilling',
+      'billing.externalBillingUrl'
     ]) {
       expect(isSensitiveAppPath(path), path).toBe(true)
     }
-    for (const path of ['basicInfo.tagline', 'oauth.defaults.clientKey', 'supportConfig.websiteUrl', 'webhooksX']) {
+    for (const path of [
+      'basicInfo.tagline',
+      'oauth.defaults.clientKey',
+      'supportConfig.websiteUrl',
+      'billing.billingType',
+      'webhooksX'
+    ]) {
       expect(isSensitiveAppPath(path), path).toBe(false)
     }
   })

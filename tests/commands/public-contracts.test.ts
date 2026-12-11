@@ -155,6 +155,26 @@ describe('public command contracts', () => {
       dryRun: true
     })
     expect(commandIds).toContain('update')
+
+    const mirror = await runCommand(Update, [
+      '--dry-run',
+      '--package-manager',
+      'pnpm',
+      '--registry',
+      'https://npm.example.com/',
+      '--json'
+    ])
+    expect(mirror.exitCode).toBe(0)
+    expect(JSON.parse(mirror.stdout)).toMatchObject({
+      registry: 'https://npm.example.com/',
+      command: 'pnpm add --global @gohighlevel/marketplace-cli@latest --registry=https://npm.example.com/'
+    })
+
+    const insecure = await runCommand(Update, ['--dry-run', '--registry', 'http://npm.example.com/', '--json'])
+    expect(insecure.exitCode).not.toBe(0)
+    expect((JSON.parse(insecure.stdout) as { error: { message: string } }).error.message).toMatch(
+      /--registry must be an https URL/
+    )
   })
 
   it('documents app-create choices and fails closed when automation omits them', async () => {
@@ -769,7 +789,7 @@ describe('public command contracts', () => {
       const refused = await runCommand(AppPush, ['--directory', directory, '--json'])
       expect(refused.exitCode).not.toBe(0)
       expect((JSON.parse(refused.stdout) as { error: { message: string } }).error.message).toBe(
-        `OAuth scope, redirect URI, and webhook URL changes require --force when running non-interactively:\n- ${detail}`
+        `OAuth scope, redirect URI, webhook URL, and external billing changes require --force when running non-interactively:\n- ${detail}`
       )
       expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
 

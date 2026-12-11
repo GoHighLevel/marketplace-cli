@@ -21,7 +21,7 @@ export default class AppPush extends GhlCommand {
     directory: Flags.string({ description: 'App workspace directory (default: current directory)', default: '.' }),
     'dry-run': Flags.boolean({ description: 'Validate and show the API plan without changing remote or local files' }),
     force: Flags.boolean({
-      description: 'Approve OAuth scope, redirect URI, and webhook URL changes without prompting'
+      description: 'Approve OAuth scope, redirect URI, webhook URL, and external billing changes without prompting'
     })
   }
 
@@ -52,7 +52,7 @@ export default class AppPush extends GhlCommand {
         details: changeDetails.map(detail => sanitizeTerminalLines(detail, 1_000)),
         question: 'Push these changes to the developer portal?',
         nonInteractive:
-          'OAuth scope, redirect URI, and webhook URL changes require --force when running non-interactively:',
+          'OAuth scope, redirect URI, webhook URL, and external billing changes require --force when running non-interactively:',
         force: flags.force
       })
       if (!approved) {

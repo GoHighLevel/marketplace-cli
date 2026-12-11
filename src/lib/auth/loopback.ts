@@ -30,7 +30,8 @@ function parseRequestUrl(requestUrl: string | undefined): URL | undefined {
 }
 
 /* Only a request carrying the state the CLI generated settles the pending
-   login (through `code` or `error`). Anything else, including a malformed
+   login (through `code` or `error`; the portal's approval page sends the
+   state on its denial redirect too). Anything else, including a malformed
    request line, is answered and otherwise ignored, so a stray local request
    can neither abort the login nor crash the process. */
 export function handleLoopbackCallback(

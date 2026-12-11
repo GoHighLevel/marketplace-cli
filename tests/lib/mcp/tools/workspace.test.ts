@@ -7,7 +7,8 @@ import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { getSelectedApp } from '../../../../src/lib/config/selection-store.js'
 import { writeConversationProvidersWorkspace } from '../../../../src/lib/conversations-providers/workspace.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
-import { nextAfterPush, workspaceToolset } from '../../../../src/lib/mcp/tools/workspace.js'
+import { nextAfterPush, pushApprovalReasons, workspaceToolset } from '../../../../src/lib/mcp/tools/workspace.js'
+import type { ModuleCheck, WorkspaceCheck } from '../../../../src/lib/app/workspace-check.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
 import { type ConfirmingUser, connectClient, textOf } from '../../../helpers/mcp-client.js'
 import { API, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS } from '../../../helpers/portal.js'
@@ -293,6 +294,51 @@ describe('push-workspace', () => {
       "CONFIRMATION_REQUIRED: This push changes conversation providers (create-provider:acme-sms), which installed sub-accounts use immediately. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push, ghl app conversation-providers push)."
     )
     expect(fetch.mock.calls.some(([, init]) => init?.method !== 'GET' && init?.method !== undefined)).toBe(false)
+  })
+
+  it("lists every change that needs the user's direct answer, module by module", () => {
+    const module = (name: ModuleCheck['name'], overrides: Partial<ModuleCheck> = {}): ModuleCheck => ({
+      name,
+      errors: [],
+      localChanges: [],
+      portalChanges: [],
+      conflicts: [],
+      operations: [],
+      secretTargets: [],
+      changeDetails: [],
+      sourceDigest: 'digest',
+      sourceFiles: [],
+      ...overrides
+    })
+    const check = (modules: ModuleCheck[]) => ({ modules }) as unknown as WorkspaceCheck
+
+    expect(
+      pushApprovalReasons(
+        check([
+          module('app', { localChanges: ['basicInfo.tagline', 'billing.externalBillingUrl'] }),
+          module('actions', {
+            operations: ['update:send_sms@1.0', 'delete:old_action'],
+            changeDetails: ['action send_sms 1.0 executionConfig.url: https://a.example.com -> https://b.example.com']
+          }),
+          module('triggers', { operations: ['create:contact_scored'], changeDetails: [] }),
+          module('billing', { operations: ['delete-plan:plan-1'] })
+        ])
+      )
+    ).toEqual([
+      'changes billing.externalBillingUrl',
+      'changes action or trigger URLs (action send_sms 1.0 executionConfig.url: https://a.example.com -> https://b.example.com)',
+      'deletes delete:old_action, delete-plan:plan-1'
+    ])
+
+    expect(
+      pushApprovalReasons(
+        check([
+          module('app', { localChanges: ['basicInfo.tagline'] }),
+          module('actions', { operations: ['update:send_sms@1.0'], changeDetails: [] }),
+          module('conversationProviders', { operations: [] })
+        ])
+      )
+    ).toEqual([])
   })
 
   it('pushes nothing when the files changed after the plan was made', async () => {

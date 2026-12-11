@@ -235,30 +235,48 @@ function providerOperations(check: WorkspaceCheck): string[] {
   return check.modules.filter(module => module.name === 'conversationProviders').flatMap(module => module.operations)
 }
 
+/* An action or trigger URL change sends workflow data somewhere new. */
+function moduleUrlChanges(check: WorkspaceCheck): string[] {
+  return check.modules
+    .filter(module => module.name === 'actions' || module.name === 'triggers')
+    .flatMap(module => module.changeDetails)
+}
+
+function deletions(check: WorkspaceCheck): string[] {
+  return check.modules.flatMap(module => module.operations.filter(operation => /^delete\b/.test(operation)))
+}
+
+/* What the plan does that must never happen on a client's standing tool
+   approval alone: the same changes the CLI takes only with a yes or --force. */
+export function pushApprovalReasons(check: WorkspaceCheck): string[] {
+  const secrets = check.modules.flatMap(module => module.secretTargets)
+  const sensitive = sensitiveAppChanges(check)
+  const providers = providerOperations(check)
+  const urls = moduleUrlChanges(check)
+  const removed = deletions(check)
+  const list = (values: string[], maxLength: number, separator = ', ') =>
+    values.map(value => oneLine(value, maxLength)).join(separator)
+  return [
+    ...(secrets.length > 0 ? [`sends header secrets to new destinations (${list(secrets, 300, '; ')})`] : []),
+    ...(sensitive.length > 0 ? [`changes ${list(sensitive, 200)}`] : []),
+    ...(urls.length > 0 ? [`changes action or trigger URLs (${list(urls, 300, '; ')})`] : []),
+    ...(providers.length > 0
+      ? [`changes conversation providers (${list(providers, 200)}), which installed sub-accounts use immediately`]
+      : []),
+    ...(removed.length > 0 ? [`deletes ${list(removed, 200)}`] : [])
+  ]
+}
+
 /* The user approves the push directly. Without a client that can ask, the
-   client's own tool approval stands in, except for secrets sent somewhere
-   new, for scope, redirect URI, and webhook changes, and for conversation
-   provider changes, which never go out without the user's direct yes. */
+   client's own tool approval stands in, except for the changes in
+   pushApprovalReasons, which never go out without the user's direct yes. */
 async function approvePush(check: WorkspaceCheck, confirm: ToolContext['confirm']): Promise<void> {
   const answer = await confirm(pushApprovalMessage(check))
   if (answer === 'decline') throw new CodedError('DECLINED', 'The user declined the push; nothing was pushed.')
   if (answer === 'cancel')
     throw notAnswered('nothing was pushed', 'push with the CLI (`ghl app push` and the module push commands)')
   if (answer !== undefined) return
-  const secrets = check.modules.flatMap(module => module.secretTargets)
-  const sensitive = sensitiveAppChanges(check)
-  const providers = providerOperations(check)
-  const reasons = [
-    ...(secrets.length > 0
-      ? [`sends header secrets to new destinations (${secrets.map(secret => oneLine(secret, 300)).join('; ')})`]
-      : []),
-    ...(sensitive.length > 0 ? [`changes ${sensitive.map(path => oneLine(path, 200)).join(', ')}`] : []),
-    ...(providers.length > 0
-      ? [
-          `changes conversation providers (${providers.map(operation => oneLine(operation, 200)).join(', ')}), which installed sub-accounts use immediately`
-        ]
-      : [])
-  ]
+  const reasons = pushApprovalReasons(check)
   if (reasons.length > 0) {
     throw new CodedError(
       'CONFIRMATION_REQUIRED',

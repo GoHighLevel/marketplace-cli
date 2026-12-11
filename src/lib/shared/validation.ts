@@ -106,15 +106,20 @@ function isPrivateIpv6(host: string): boolean {
   const bytes = ipv6Bytes(host)
   if (!bytes) return true
   const zeroThrough = (count: number) => bytes.slice(0, count).every(byte => byte === 0)
+  const prefix = (...expected: number[]) => expected.every((byte, index) => bytes[index] === byte)
   /* ::/96, the deprecated IPv4-compatible range, including :: and ::1. */
   if (zeroThrough(12)) return true
+  /* 100::/64 discard-only, 2001::/32 Teredo (an obfuscated IPv4 tunnel), 2001:db8::/32 documentation. */
+  if (prefix(0x01, 0x00) && bytes.slice(2, 8).every(byte => byte === 0)) return true
+  if (prefix(0x20, 0x01, 0x00, 0x00) || prefix(0x20, 0x01, 0x0d, 0xb8)) return true
   /* ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (IPv4-translated). */
   if (zeroThrough(8) && bytes[8] === 0xff && bytes[9] === 0xff && bytes[10] === 0 && bytes[11] === 0) {
     return isPrivateIpv4(embeddedIpv4(bytes, 12))
   }
   if (zeroThrough(10) && bytes[10] === 0xff && bytes[11] === 0xff) return isPrivateIpv4(embeddedIpv4(bytes, 12))
-  /* 64:ff9b::/96, NAT64. */
-  if (bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) {
+  /* 64:ff9b::/96, NAT64, judged by the embedded IPv4; 64:ff9b:1::/48 is local-use NAT64. */
+  if (prefix(0x00, 0x64, 0xff, 0x9b)) {
+    if (prefix(0x00, 0x64, 0xff, 0x9b, 0x00, 0x01)) return true
     if (bytes.slice(4, 12).every(byte => byte === 0)) return isPrivateIpv4(embeddedIpv4(bytes, 12))
   }
   /* 2002::/16, 6to4. */
