@@ -29,6 +29,12 @@ describe('workflow action code', () => {
     )
   })
 
+  it('reports source that exhausts the parser instead of crashing', () => {
+    expect(workflowActionCodeSyntaxError('('.repeat(200_000), 'code/deep_action.1.0.js')).toMatch(
+      /deep_action\.1\.0\.js.*(?:call stack|invalid)/i
+    )
+  })
+
   it('compiles source without executing it', () => {
     const marker = '__ghlWorkflowActionCodeWasExecuted'
     delete (globalThis as Record<string, unknown>)[marker]

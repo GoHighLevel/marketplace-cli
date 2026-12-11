@@ -14,7 +14,8 @@ export const headersSchema = (): JsonSchema => ({
   type: 'object',
   propertyNames: { pattern: HEADER_NAME_PATTERN },
   additionalProperties: nonEmptyString(),
-  description: 'HTTP header names and non-empty values. Header names must use RFC token characters.'
+  description:
+    'HTTP header names and non-empty values. Header names must use RFC token characters. Credential headers use "${remote}" (keep the portal value) or "${env:GHL_VARIABLE_NAME}" (read it at push time); only environment variables named GHL_* resolve.'
 })
 
 export const workflowInfoSchema = (limits = false): JsonSchema =>

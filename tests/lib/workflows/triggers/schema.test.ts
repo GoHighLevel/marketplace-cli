@@ -50,7 +50,7 @@ function validManifest(): WorkflowTriggersManifest {
                 fieldType: 'DYNAMIC',
                 dynamicFieldsConfig: {
                   url: 'https://api.example.com/workflow/filters',
-                  headers: { Authorization: '${env:FILTER_TOKEN}' }
+                  headers: { Authorization: '${env:GHL_FILTER_TOKEN}' }
                 }
               }
             ],
@@ -60,7 +60,7 @@ function validManifest(): WorkflowTriggersManifest {
             ],
             subscriptionConfig: {
               url: 'https://api.example.com/workflow/subscriptions',
-              headers: { Authorization: '${env:SUBSCRIPTION_TOKEN}' }
+              headers: { Authorization: '${env:GHL_SUBSCRIPTION_TOKEN}' }
             }
           }
         ]

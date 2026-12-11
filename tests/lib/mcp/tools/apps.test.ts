@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { appsToolset } from '../../../../src/lib/mcp/tools/apps.js'
-import { connectClient, textOf } from '../../../helpers/mcp-client.js'
+import { type ConfirmingUser, connectClient, textOf } from '../../../helpers/mcp-client.js'
 import { getSelectedApp } from '../../../../src/lib/config/selection-store.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
 import { appManifest, editJson, writeTestWorkspace } from '../../../helpers/workspace.js'
@@ -315,7 +315,7 @@ describe('pull-app', () => {
     )
   })
 
-  it('refreshes a workspace only when nothing unpushed would be lost, unless forced', async () => {
+  it('refreshes a workspace only when nothing unpushed would be lost, unless forced and the user agrees', async () => {
     const directory = await writeTestWorkspace(path.join(config.configDir, 'acme'))
     await editJson(appManifest(directory), app => {
       app.basicInfo.tagline = 'A local tagline for every customer'
@@ -325,10 +325,26 @@ describe('pull-app', () => {
     expect(textOf(refused)).toBe(
       'LOCAL_CHANGES: Pulling would discard unpushed local changes (app: basicInfo.tagline). Push them first, or pass force: true to discard them.'
     )
+    expect(textOf(await pull({ directory, force: true }))).toBe(
+      "CONFIRMATION_REQUIRED: This needs the user's direct approval, which this client cannot ask for, so nothing was pulled. The user can run `ghl app pull --force` instead."
+    )
 
+    const user: ConfirmingUser = { answer: 'decline', questions: [] }
+    await client.close()
+    client = await connectClient(createMcpServer({ version: '1.0.0', toolsets: [appsToolset(config)] }), user)
+    expect(textOf(await pull({ directory, force: true }))).toBe('DECLINED: The user declined, so nothing was pulled.')
+    expect(user.questions).toEqual([
+      `Discard the unpushed local changes in ${directory} (app: basicInfo.tagline) and overwrite the files with the portal version?`
+    ])
+
+    user.answer = 'accept'
     expect(textOf(await pull({ directory, force: true }))).toMatch(/^Pulled "Acme CRM" 1\.0\.0 draft/)
     const app = JSON.parse(await fs.readFile(appManifest(directory), 'utf8'))
     expect(app.basicInfo.tagline).toBe(completeAppVersion().tagline)
+
+    /* With nothing to discard, force asks nothing. */
+    expect(textOf(await pull({ directory, force: true }))).toMatch(/^Pulled "Acme CRM" 1\.0\.0 draft/)
+    expect(user.questions).toHaveLength(2)
   })
 
   it('needs an appId for a new folder and refuses another app inside a workspace', async () => {

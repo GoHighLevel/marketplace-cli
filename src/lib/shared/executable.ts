@@ -57,7 +57,7 @@ export async function findExecutable(
 
 /* cmd.exe expands `%VAR%` even inside quotes and has no escape for a literal
    quote, so such arguments are refused rather than escaped. */
-function quoteForWindowsShell(value: string): string {
+export function quoteForWindowsShell(value: string): string {
   if (UNSAFE_WINDOWS_SHELL_CHARACTERS.test(value)) {
     throw new Error(`Cannot pass ${JSON.stringify(value)} safely through the Windows command shell.`)
   }

@@ -21,17 +21,30 @@ export interface LoopbackCallbackResult {
   error?: Error
 }
 
+function parseRequestUrl(requestUrl: string | undefined): URL | undefined {
+  try {
+    return new URL(requestUrl ?? '/', 'http://127.0.0.1')
+  } catch {
+    return undefined
+  }
+}
+
+/* Only a request carrying the state the CLI generated settles the pending
+   login (through `code` or `error`; the portal's approval page sends the
+   state on its denial redirect too). Anything else, including a malformed
+   request line, is answered and otherwise ignored, so a stray local request
+   can neither abort the login nor crash the process. */
 export function handleLoopbackCallback(
   method: string | undefined,
   requestUrl: string | undefined,
   expectedState: string
 ): LoopbackCallbackResult {
-  const url = new URL(requestUrl ?? '/', 'http://127.0.0.1')
+  const url = parseRequestUrl(requestUrl)
+  if (!url) return { status: 400 }
   if (method !== 'GET' || url.pathname !== '/callback') return { status: 404 }
+  if (url.searchParams.get('state') !== expectedState) return { status: 400, html: ERROR_HTML }
 
   const error = url.searchParams.get('error')
-  const code = url.searchParams.get('code')
-  const state = url.searchParams.get('state')
   if (error) {
     /* The value comes from whoever called the local callback, so it is reduced to a short safe token. */
     const reason =
@@ -41,12 +54,9 @@ export function handleLoopbackCallback(
         .slice(0, 60) || 'unknown'
     return { status: 200, html: ERROR_HTML, error: new Error(`Login was denied in the browser (${reason})`) }
   }
-  if (!code || state !== expectedState) {
-    return {
-      status: 400,
-      html: ERROR_HTML,
-      error: new Error('Callback state mismatch — possible code injection, aborting')
-    }
+  const code = url.searchParams.get('code')
+  if (!code) {
+    return { status: 400, html: ERROR_HTML, error: new Error('The login callback did not carry a code, aborting') }
   }
   return { status: 200, html: SUCCESS_HTML, code }
 }
@@ -67,7 +77,12 @@ export function startLoopbackServer(
     })
 
     const server = http.createServer((req, res) => {
-      const result = handleLoopbackCallback(req.method, req.url, expectedState)
+      let result: LoopbackCallbackResult
+      try {
+        result = handleLoopbackCallback(req.method, req.url, expectedState)
+      } catch {
+        result = { status: 400 }
+      }
       const headers = result.html ? { 'content-type': 'text/html' } : undefined
       res.writeHead(result.status, headers).end(result.html)
       if (result.error) rejectCode(result.error)

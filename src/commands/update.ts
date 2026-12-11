@@ -6,9 +6,12 @@ import {
   detectPackageManager,
   formatUpdateInvocation,
   MARKETPLACE_CLI_LATEST,
+  NPM_REGISTRY,
   PACKAGE_MANAGERS,
   type PackageManager,
-  runUpdateInvocation
+  REGISTRY_PACKAGE_MANAGERS,
+  runUpdateInvocation,
+  validateUpdateRegistry
 } from '../lib/update/service.js'
 
 export default class Update extends GhlCommand {
@@ -17,7 +20,8 @@ export default class Update extends GhlCommand {
   static examples = [
     '<%= config.bin %> update',
     '<%= config.bin %> update --dry-run',
-    '<%= config.bin %> update --package-manager npm'
+    '<%= config.bin %> update --package-manager npm',
+    '<%= config.bin %> update --registry https://npm.example.com/'
   ]
 
   static enableJsonFlag = true
@@ -28,6 +32,9 @@ export default class Update extends GhlCommand {
       description: 'Package manager used to update the global CLI installation',
       options: ['auto', ...PACKAGE_MANAGERS],
       default: 'auto'
+    }),
+    registry: Flags.string({
+      description: `npm registry the update installs from with npm, pnpm, or yarn. Defaults to ${NPM_REGISTRY}; set it for a private mirror.`
     })
   }
 
@@ -37,12 +44,20 @@ export default class Update extends GhlCommand {
       flags['package-manager'] === 'auto'
         ? detectPackageManager([process.argv[1], this.config.root], process.env.npm_config_user_agent)
         : (flags['package-manager'] as PackageManager)
-    const invocation = buildUpdateInvocation(packageManager)
+    const registry = flags.registry === undefined ? NPM_REGISTRY : validateUpdateRegistry(flags.registry)
+    const honoursRegistry = REGISTRY_PACKAGE_MANAGERS.includes(packageManager)
+    if (flags.registry !== undefined && !honoursRegistry) {
+      throw new Error(
+        `--registry applies to npm, pnpm, and yarn; ${packageManager} reads the registry from its own configuration.`
+      )
+    }
+    const invocation = buildUpdateInvocation(packageManager, process.platform, registry)
     const command = formatUpdateInvocation(invocation)
     const result = {
       package: MARKETPLACE_CLI_LATEST,
       currentVersion: this.config.version,
       packageManager,
+      ...(honoursRegistry ? { registry } : {}),
       command,
       dryRun: flags['dry-run']
     }

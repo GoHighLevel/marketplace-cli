@@ -867,6 +867,21 @@ describe('workflow action workspaces', () => {
     await expect(loadWorkflowActionsWorkspace(directory)).rejects.toThrow(/symbolic link/i)
   })
 
+  it('leaves the mode of an existing action directory alone', async () => {
+    const directory = await workspace()
+    const actionDirectory = path.join(directory, WORKFLOW_ACTIONS_DIRECTORY_RELATIVE_PATH)
+    await fs.mkdir(actionDirectory, { recursive: true })
+    await fs.chmod(actionDirectory, 0o700)
+
+    const result = await writeWorkflowActionsWorkspace(directory, {
+      schemaVersion: 1,
+      appId: 'app-1',
+      actions: [action('send_message', 'Send message')]
+    })
+    expect(result.actionDirectory).toBe(actionDirectory)
+    expect((await fs.stat(actionDirectory)).mode & 0o777).toBe(0o700)
+  })
+
   it('rejects the legacy aggregate file instead of silently ignoring local changes', async () => {
     const directory = await workspace()
     await fs.mkdir(path.join(directory, 'src', 'modules', 'workflows'), { recursive: true })

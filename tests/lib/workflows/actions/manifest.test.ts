@@ -198,7 +198,7 @@ describe('workflow action manifests', () => {
           type: 'API',
           method: 'POST',
           url: 'https://example.com/actions/send',
-          headers: { Authorization: '${remote}', 'X-Api-Key': '${env:ACTION_API_KEY}' }
+          headers: { Authorization: '${remote}', 'X-Api-Key': '${env:GHL_ACTION_API_KEY}' }
         }
       },
       {
@@ -212,7 +212,7 @@ describe('workflow action manifests', () => {
           headers: { Authorization: 'Bearer current', 'X-Api-Key': 'old' }
         }
       },
-      { ACTION_API_KEY: 'new-key' }
+      { GHL_ACTION_API_KEY: 'new-key' }
     )
 
     expect(body.executionConfig?.headers).toEqual({

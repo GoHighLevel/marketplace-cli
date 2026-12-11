@@ -161,7 +161,7 @@ Pulled actions can contain API-supported dynamic branch generators or fetch conf
 
 Workflow actions belong to the app, not to one marketplace app version. Each action has a stable \`key\`, a server-assigned \`templateId\`, and its own \`versions\` array. Only draft action versions are editable. Create a draft from a published action with \`ghl app actions new-version <key>\`.
 
-Action execution headers can contain credentials. Pull replaces custom-header values with \`\${remote}\`; push preserves the current portal value. Use \`\${env:VARIABLE_NAME}\` to inject a new value during push without writing it to JSON. Standard content-negotiation headers may remain literal.
+Action execution headers can contain credentials. Pull replaces custom-header values with \`\${remote}\`; push preserves the current portal value. Use \`\${env:GHL_VARIABLE_NAME}\` to inject a new value during push without writing it to JSON; only environment variables named \`GHL_*\` resolve. Standard content-negotiation headers may remain literal.
 
 ### Workflow triggers
 
@@ -169,7 +169,7 @@ Each JSON file under \`src/modules/workflows/triggers/\` contains one app-scoped
 
 The filename uses lowercase letters, numbers, and hyphens; hyphens map to underscores in the immutable \`key\`. Each existing trigger has a server-owned \`templateId\` and an independent newest-first \`versions\` array. Only drafts are editable. Read \`src/modules/workflows/triggers/HIGHLEVEL_WORKFLOW_TRIGGERS.md\` for every supported key and runtime payload.
 
-Trigger callback, external-option, and dynamic-filter headers use the same \`\${remote}\` and \`\${env:VARIABLE_NAME}\` secret-reference rules as actions. The app must target locations and configure the \`workflows.readonly\` scope, a redirect URI, and a client key before triggers can be pushed or published.
+Trigger callback, external-option, and dynamic-filter headers use the same \`\${remote}\` and \`\${env:GHL_VARIABLE_NAME}\` secret-reference rules as actions. The app must target locations and configure the \`workflows.readonly\` scope, a redirect URI, and a client key before triggers can be pushed or published.
 
 ### Conversation providers
 

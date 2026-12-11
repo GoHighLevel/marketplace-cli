@@ -133,6 +133,7 @@ describe('refreshSession', () => {
     expect(stored.profiles.default.refreshToken).toBe('new-mrt')
     expect(stored.profiles.default.expiresAt).toBe(refreshedExpiry * 1000)
     expect(fetchMock.mock.calls[0][1].headers['ghl-cli-verision']).toBe(packageVersion)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) })
   })
 
   it('removes a stale expiresAt when the refresh response has no usable expiry', async () => {

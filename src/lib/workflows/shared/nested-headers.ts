@@ -1,5 +1,7 @@
 import { isRecord } from '../../api/response.js'
 import {
+  looksLikeWorkflowEnvironmentReference,
+  WORKFLOW_ENV_PREFIX,
   WORKFLOW_REMOTE_REFERENCE,
   workflowEnvironmentVariable,
   workflowHeaderRequiresReference
@@ -58,7 +60,12 @@ function hydrateHeaderValue(
     return current
   }
   const variable = workflowEnvironmentVariable(value)
-  if (!variable) return value
+  if (!variable) {
+    if (looksLikeWorkflowEnvironmentReference(value)) {
+      throw new Error(`${path} may only reference environment variables named ${WORKFLOW_ENV_PREFIX}*.`)
+    }
+    return value
+  }
   const resolved = environment[variable]
   if (!resolved) throw new Error(`${path} references unset environment variable ${variable}.`)
   return resolved
@@ -143,4 +150,37 @@ export function workflowSecretsToNewTargets(desired: unknown, current: unknown, 
 
 export function describeSecretUse(owner: string, use: WorkflowSecretUse): string {
   return `${owner} header ${use.header} (${use.source}) -> ${use.url ?? 'a request without a URL'}`
+}
+
+export interface WorkflowUrlChange {
+  /* Dotted path of the url field inside the item version. */
+  path: string
+  /* The URL the portal uses today; undefined for a new request. */
+  from?: string
+  to: string
+}
+
+/* Request URLs a push would add or change: every `url` outside payload
+   bodies whose value differs from the current portal configuration, so a
+   redirected endpoint is visible before the push is approved. */
+export function workflowUrlChanges(desired: unknown, current: unknown, path = ''): WorkflowUrlChange[] {
+  if (Array.isArray(desired)) {
+    return desired.flatMap((item, index) =>
+      workflowUrlChanges(item, matchingArrayItem(item, current, index), `${path}[${index}]`)
+    )
+  }
+  if (!isRecord(desired)) return []
+  const currentRecord = isRecord(current) ? current : {}
+  return Object.entries(desired).flatMap(([key, child]) => {
+    const childPath = path ? `${path}.${key}` : key
+    if (HEADER_TRAVERSAL_BOUNDARIES.has(key)) return []
+    if (key !== 'url') return workflowUrlChanges(child, currentRecord[key], childPath)
+    if (typeof child !== 'string' || !child || child === currentRecord.url) return []
+    const from = typeof currentRecord.url === 'string' && currentRecord.url ? currentRecord.url : undefined
+    return [{ path: childPath, ...(from === undefined ? {} : { from }), to: child }]
+  })
+}
+
+export function describeUrlChange(owner: string, change: WorkflowUrlChange): string {
+  return `${owner} ${change.path}: ${change.from ?? 'unset'} -> ${change.to}`
 }

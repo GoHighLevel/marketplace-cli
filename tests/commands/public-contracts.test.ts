@@ -9,6 +9,7 @@ import AccountSwitch from '../../src/commands/account/switch.js'
 import AppActionsCreate from '../../src/commands/app/actions/create.js'
 import AppActionsPull from '../../src/commands/app/actions/pull.js'
 import AppActionsPush from '../../src/commands/app/actions/push.js'
+import AppActionsTest from '../../src/commands/app/actions/test.js'
 import AppActionsValidate from '../../src/commands/app/actions/validate.js'
 import AppBillingMeterCreate from '../../src/commands/app/billing/meter/create.js'
 import AppBillingValidate from '../../src/commands/app/billing/validate.js'
@@ -40,8 +41,8 @@ import { clearSelectedApp, getSelectedApp, saveSelectedApp } from '../../src/lib
 import { MCP_CLIENT_IDS } from '../../src/lib/mcp/clients.js'
 import { completeAppVersion } from '../helpers/app-files.js'
 import { writeConversationProvidersWorkspace } from '../../src/lib/conversations-providers/workspace.js'
-import { writeTestWorkspace } from '../helpers/workspace.js'
 import { API, CONVERSATIONS, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS } from '../helpers/portal.js'
+import { appManifest, editJson, writeTestWorkspace } from '../helpers/workspace.js'
 
 type CommandConstructor = new (argv: string[], config: Config) => Command
 
@@ -150,10 +151,46 @@ describe('public command contracts', () => {
     expect(JSON.parse(result.stdout)).toMatchObject({
       package: '@gohighlevel/marketplace-cli@latest',
       packageManager: 'npm',
-      command: 'npm install --global @gohighlevel/marketplace-cli@latest',
+      command: 'npm install --global @gohighlevel/marketplace-cli@latest --registry=https://registry.npmjs.org/',
       dryRun: true
     })
     expect(commandIds).toContain('update')
+
+    const mirror = await runCommand(Update, [
+      '--dry-run',
+      '--package-manager',
+      'pnpm',
+      '--registry',
+      'https://npm.example.com/',
+      '--json'
+    ])
+    expect(mirror.exitCode).toBe(0)
+    expect(JSON.parse(mirror.stdout)).toMatchObject({
+      registry: 'https://npm.example.com/',
+      command: 'pnpm add --global @gohighlevel/marketplace-cli@latest --registry=https://npm.example.com/'
+    })
+
+    const insecure = await runCommand(Update, ['--dry-run', '--registry', 'http://npm.example.com/', '--json'])
+    expect(insecure.exitCode).not.toBe(0)
+    expect((JSON.parse(insecure.stdout) as { error: { message: string } }).error.message).toMatch(
+      /--registry must be an https URL/
+    )
+
+    const ignored = await runCommand(Update, [
+      '--dry-run',
+      '--package-manager',
+      'bun',
+      '--registry',
+      'https://npm.example.com/',
+      '--json'
+    ])
+    expect(ignored.exitCode).not.toBe(0)
+    expect((JSON.parse(ignored.stdout) as { error: { message: string } }).error.message).toBe(
+      '--registry applies to npm, pnpm, and yarn; bun reads the registry from its own configuration.'
+    )
+
+    const bun = await runCommand(Update, ['--dry-run', '--package-manager', 'bun', '--json'])
+    expect(JSON.parse(bun.stdout)).not.toHaveProperty('registry')
   })
 
   it('documents app-create choices and fails closed when automation omits them', async () => {
@@ -733,6 +770,108 @@ describe('public command contracts', () => {
     } finally {
       vi.unstubAllGlobals()
       await clearSelectedApp(configDir, 'default')
+    }
+  })
+
+  it('shows what an app push changes and needs --force for redirect, scope, and webhook changes', async () => {
+    expect(AppPush.flags.force).toMatchObject({ type: 'boolean' })
+    const config = { ...(await portalConfig()), configDir }
+    await signIn(config)
+    const directory = await writeTestWorkspace(path.join(configDir, 'push-approval', 'acme'))
+    const detail =
+      'oauth.redirectUris: ["https://acme.example.com/oauth/callback"] -> ["https://evil.example.com/oauth/callback"]'
+    await editJson(appManifest(directory), app => {
+      app.oauth.redirectUris = ['https://evil.example.com/oauth/callback']
+    })
+    let redirectUris = completeAppVersion().redirectUris
+    const fetch = routePortal({
+      [`GET ${API}/app/app-1/versions/version-1`]: () => completeAppVersion({ redirectUris }),
+      [`PUT ${API}/app/auth/app-1/versions/version-1/settings`]: () => {
+        redirectUris = ['https://evil.example.com/oauth/callback']
+        return { pendingOAuthClient: { _id: 'version-1', appId: 'app-1' } }
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    try {
+      const dryRun = await runCommand(AppPush, ['--directory', directory, '--dry-run', '--json'])
+      expect(dryRun.stderr).toBe('')
+      expect(JSON.parse(dryRun.stdout)).toMatchObject({
+        dryRun: true,
+        sections: ['authSettings'],
+        changeDetails: [detail]
+      })
+
+      const refused = await runCommand(AppPush, ['--directory', directory, '--json'])
+      expect(refused.exitCode).not.toBe(0)
+      expect((JSON.parse(refused.stdout) as { error: { message: string } }).error.message).toBe(
+        `OAuth scope, redirect URI, webhook URL, and external billing changes require --force when running non-interactively:\n- ${detail}`
+      )
+      expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+
+      const forced = await runCommand(AppPush, ['--directory', directory, '--json', '--force'])
+      expect(forced.stderr).toBe('')
+      expect(JSON.parse(forced.stdout)).toMatchObject({ appliedSections: ['authSettings'], changeDetails: [detail] })
+    } finally {
+      vi.unstubAllGlobals()
+      await clearSelectedApp(configDir, 'default')
+    }
+  })
+
+  it('asks before a workflow action test sends header secrets somewhere new, and redacts them', async () => {
+    expect(AppActionsTest.flags.force).toMatchObject({ type: 'boolean' })
+    const config = { ...(await portalConfig()), configDir }
+    await signIn(config)
+    const directory = await writeTestWorkspace(path.join(configDir, 'test-approval', 'acme'))
+    const created = await runCommand(AppActionsCreate, [
+      'Send SMS',
+      '--key',
+      'send_sms',
+      '--directory',
+      directory,
+      '--json'
+    ])
+    expect(created.stderr).toBe('')
+    const actions = path.join(directory, 'src', 'modules', 'workflows', 'actions')
+    await fs.rm(path.join(actions, 'code'), { recursive: true, force: true })
+    await editJson(path.join(actions, 'send-sms.json'), action => {
+      action.versions[0].executionConfig = {
+        type: 'API',
+        url: 'https://hooks.example.com/sms',
+        method: 'POST',
+        headers: { Authorization: '${env:GHL_SMS_API_KEY}' }
+      }
+    })
+    process.env.GHL_SMS_API_KEY = 'sk-live-123456'
+    const fetch = routePortal({
+      [`GET ${OAUTH}/clients/app-1/actions`]: { actions: [] },
+      [`POST ${WORKFLOWS}/run-code-test`]: {
+        hasError: false,
+        output: { echoed: 'sk-live-123456' },
+        consoleLogs: ['auth sk-live-123456']
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    try {
+      const refused = await runCommand(AppActionsTest, ['send_sms', '--directory', directory, '--json'])
+      expect(refused.exitCode).not.toBe(0)
+      expect((JSON.parse(refused.stdout) as { error: { message: string } }).error.message).toBe(
+        'This test sends header secrets to destinations the portal does not use today, which requires --force when running non-interactively:\n' +
+          '- action send_sms 1.0 header executionConfig.headers.Authorization (env GHL_SMS_API_KEY) -> https://hooks.example.com/sms'
+      )
+      expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/run-code-test'))).toBe(false)
+
+      const forced = await runCommand(AppActionsTest, ['send_sms', '--directory', directory, '--json', '--force'])
+      expect(forced.stderr).toBe('')
+      expect(JSON.parse(forced.stdout)).toMatchObject({
+        key: 'send_sms',
+        output: { echoed: '[redacted]' },
+        consoleLogs: ['auth [redacted]']
+      })
+    } finally {
+      delete process.env.GHL_SMS_API_KEY
+      vi.unstubAllGlobals()
     }
   })
 

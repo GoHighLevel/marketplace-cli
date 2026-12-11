@@ -29,7 +29,7 @@ import { absolutePath, appId } from '../inputs.js'
 import { CodedError, errorMessage } from '../../shared/errors.js'
 import { portalClient } from '../portal.js'
 import { oneLine } from '../text.js'
-import { defineTool, textResult, type Toolset } from '../tool.js'
+import { defineTool, requireConfirmation, textResult, type ToolContext, type Toolset } from '../tool.js'
 import { appOverviewText, versionLabel } from './app-overview.js'
 
 const READ_ONLY_PORTAL = { readOnlyHint: true, idempotentHint: true, openWorldHint: true } as const
@@ -130,19 +130,34 @@ function scopesText(references: readonly ScopeReference[], filter: ScopeFilter):
   ].join('\n')
 }
 
+/* `module: paths` for every module with unpushed or invalid edits. */
+async function unpushedChanges(binding: PullWorkspaceBinding): Promise<string[]> {
+  return (await checkWorkspace(binding)).modules
+    .filter(module => module.localChanges.length > 0 || module.errors.length > 0)
+    .map(module => `${module.name}: ${module.localChanges.join(', ') || 'edits that fail validation'}`)
+}
+
 /* A refresh overwrites the workspace, so unpushed edits are named and kept
-   unless the caller explicitly discards them. */
-async function assertNothingUnpushed(binding: PullWorkspaceBinding): Promise<void> {
-  const pending = (await checkWorkspace(binding)).modules.filter(
-    module => module.localChanges.length > 0 || module.errors.length > 0
-  )
-  if (pending.length === 0) return
-  const details = pending.map(
-    module => `${module.name}: ${module.localChanges.join(', ') || 'edits that fail validation'}`
-  )
-  throw new CodedError(
-    'LOCAL_CHANGES',
-    `Pulling would discard unpushed local changes (${details.join('; ')}). Push them first, or pass force: true to discard them.`
+   unless the caller explicitly discards them, and even then the user is
+   asked directly. */
+async function approveOverwrite(
+  binding: PullWorkspaceBinding,
+  force: boolean,
+  confirm: ToolContext['confirm']
+): Promise<void> {
+  const details = await unpushedChanges(binding)
+  if (details.length === 0) return
+  const listed = details.map(detail => oneLine(detail, 300)).join('; ')
+  if (!force) {
+    throw new CodedError(
+      'LOCAL_CHANGES',
+      `Pulling would discard unpushed local changes (${listed}). Push them first, or pass force: true to discard them.`
+    )
+  }
+  await requireConfirmation(
+    confirm,
+    `Discard the unpushed local changes in ${binding.directory} (${listed}) and overwrite the files with the portal version?`,
+    { outcome: 'nothing was pulled', alternative: 'run `ghl app pull --force`' }
   )
 }
 
@@ -231,9 +246,9 @@ async function pullSource(directory: string, appId: string | undefined): Promise
   return workspace
 }
 
-async function pullApp(config: CliConfig, request: PullRequest): Promise<string> {
+async function pullApp(config: CliConfig, request: PullRequest, confirm: ToolContext['confirm']): Promise<string> {
   const workspace = await pullSource(request.directory, request.appId)
-  if (workspace && !request.force) await assertNothingUnpushed(workspace)
+  if (workspace) await approveOverwrite(workspace, request.force, confirm)
   const client = await portalClient(config)
   /* Like get-app, a new pull starts from the latest version: edits go to the draft. */
   const version =
@@ -299,7 +314,7 @@ export function appsToolset(config: CliConfig): Toolset {
           'Writes an app version from the developer portal into a local workspace (app, webhooks, workflow actions and triggers, billing), creating a new folder or refreshing an existing workspace. Refuses to overwrite unpushed local changes unless forced.',
         input: pullInput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-        run: async request => textResult(await pullApp(config, request))
+        run: async (request, { confirm }) => textResult(await pullApp(config, request, confirm))
       }),
       defineTool({
         name: 'list-scopes',

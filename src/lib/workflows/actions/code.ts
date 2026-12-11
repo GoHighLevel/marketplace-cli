@@ -48,7 +48,9 @@ export function workflowActionCodeSyntaxError(code: string, filename: string): s
     new Script(`(async () => {\n${code}\n})`, { filename, lineOffset: -1 })
     return undefined
   } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
+    /* Pathological nesting exhausts the parser's stack; that is a source
+       problem to report, not a crash. */
+    if (!(error instanceof SyntaxError) && !(error instanceof RangeError)) throw error
     const location = error.stack?.split('\n', 1)[0]
     return `${location?.startsWith(`${filename}:`) ? location : filename}: ${error.message}`
   }

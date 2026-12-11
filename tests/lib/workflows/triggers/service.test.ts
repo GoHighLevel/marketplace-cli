@@ -132,7 +132,7 @@ describe('workflow trigger service orchestration', () => {
                 info: { name: 'First' },
                 subscriptionConfig: {
                   url: 'https://example.com/subscriptions',
-                  headers: { Authorization: '${env:MISSING_TOKEN}' }
+                  headers: { Authorization: '${env:GHL_MISSING_TOKEN}' }
                 }
               }
             ]
@@ -273,7 +273,7 @@ describe('workflow trigger service orchestration', () => {
       version: '1.0',
       status: 'draft' as const,
       info: { name: 'Contact changed' },
-      subscriptionConfig: { url: 'https://example.com/subscriptions', headers: { Authorization: '${env:TOKEN}' } }
+      subscriptionConfig: { url: 'https://example.com/subscriptions', headers: { Authorization: '${env:GHL_TOKEN}' } }
     }
     const plan: WorkflowTriggersSyncPlan = {
       appId: 'app-1',

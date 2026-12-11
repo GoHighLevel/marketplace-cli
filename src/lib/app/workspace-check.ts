@@ -21,9 +21,9 @@ import {
 } from '../conversations-providers/workspace.js'
 import { errorMessage } from '../shared/errors.js'
 import { WORKFLOW_ACTIONS_RESOURCE } from '../workflows/actions/resource.js'
-import { describeSecretUse, workflowSecretsToNewTargets } from '../workflows/shared/nested-headers.js'
 import { loadWorkflowActionsWorkspaceIfPresent, type WorkflowActionsWorkspace } from '../workflows/actions/workspace.js'
 import { loadWorkflowSyncContext } from '../workflows/shared/context.js'
+import { describeWorkflowPushPlan } from '../workflows/shared/push.js'
 import {
   type WorkflowResource,
   type WorkflowResourceManifest,
@@ -105,6 +105,22 @@ const UNREADABLE = 'The workspace files could not be read consistently; check ag
 
 const PLAN_ID_LENGTH = 12
 
+/* App fields that redirect traffic or widen access: pushing a change to one
+   needs the user's direct approval, never a client's standing approval. */
+/* Fields whose change widens access or redirects users, data, or payments. */
+const SENSITIVE_APP_PATHS = [
+  'oauth.allowedScopes',
+  'oauth.redirectUris',
+  'oauth.defaults.redirectUrl',
+  'webhooks',
+  'billing.externalBilling',
+  'billing.externalBillingUrl'
+]
+
+export function isSensitiveAppPath(path: string): boolean {
+  return SENSITIVE_APP_PATHS.some(prefix => path === prefix || path.startsWith(`${prefix}.`))
+}
+
 /* Fails closed: a file that cannot be read yields no digest, which blocks a plan. */
 export async function digestFiles(files: ReadonlyArray<string | undefined>): Promise<string | undefined> {
   const hash = createHash('sha256')
@@ -131,6 +147,11 @@ async function withDigest(state: ModuleState, files: ReadonlyArray<string | unde
 /* `path: before -> after` for each local app change, as the user reviews it. */
 export function appChangeDetails(plan: Pick<AppSyncPlan, 'localChanges'>): string[] {
   return plan.localChanges.map(change => `${change.path}: ${preview(change.baseline)} -> ${preview(change.local)}`)
+}
+
+/* The change details that need the user's direct approval. */
+export function sensitiveAppChanges(plan: Pick<AppSyncPlan, 'localChanges'>): string[] {
+  return appChangeDetails({ localChanges: plan.localChanges.filter(change => isSensitiveAppPath(change.path)) })
 }
 
 function preview(value: unknown): string {
@@ -230,30 +251,6 @@ function planChanges(plan: WorkflowResourcePlan): ComparedState {
   }
 }
 
-/* Header secrets the planned creates and updates would send somewhere new. */
-function secretTargets<
-  M extends WorkflowResourceManifest,
-  P extends WorkflowResourcePlan,
-  W extends WorkflowResourceWorkspace<M>,
-  F,
-  S
->(resource: WorkflowResource<M, P, W, F, S>, local: M, remote: M, plan: P): string[] {
-  const keys = new Set(plan.operations.filter(operation => operation.type !== 'delete').map(operation => operation.key))
-  const remoteItems = resource.items(remote)
-  return resource
-    .items(local)
-    .filter(item => keys.has(item.key))
-    .flatMap(item => {
-      const current = remoteItems.find(candidate => candidate.key === item.key)
-      return item.versions.flatMap(version =>
-        workflowSecretsToNewTargets(
-          version,
-          current?.versions.find(candidate => candidate.version === version.version)
-        ).map(use => describeSecretUse(`${resource.singular} ${item.key} ${version.version}`, use))
-      )
-    })
-}
-
 async function checkWorkflowModule<
   M extends WorkflowResourceManifest,
   P extends WorkflowResourcePlan,
@@ -282,10 +279,11 @@ async function checkWorkflowModule<
   const local = emptyCheck(name, state, resource.items(workspace.manifest).length)
   return compared(local, client, async signedIn => {
     const context = await loadWorkflowSyncContext(resource, directory, { client: signedIn })
-    const { plan } = context
+    const operations = describeWorkflowPushPlan(resource, context)
     return {
-      ...planChanges(plan),
-      secretTargets: secretTargets(resource, context.local.manifest, context.remote, plan)
+      ...planChanges(context.plan),
+      secretTargets: operations.flatMap(operation => operation.secretTargets),
+      changeDetails: operations.flatMap(operation => operation.urlChanges)
     }
   })
 }

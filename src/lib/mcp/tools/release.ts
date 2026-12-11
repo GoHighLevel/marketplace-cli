@@ -43,7 +43,7 @@ import { WORKFLOW_TRIGGERS_RESOURCE } from '../../workflows/triggers/resource.js
 import { absolutePath, appId, required } from '../inputs.js'
 import { portalClient } from '../portal.js'
 import { oneLine } from '../text.js'
-import { defineTool, textResult, type Toolset } from '../tool.js'
+import { defineTool, requireConfirmation, textResult, type ToolContext, type Toolset } from '../tool.js'
 
 const APP_RELEASE_ACTIONS = ['publish', 'withdraw', 'create-draft', 'deprecate', 'security-review'] as const
 const MODULE_RELEASE_ACTIONS = ['publish', 'new-version'] as const
@@ -115,7 +115,11 @@ async function boundWorkspace(request: AppReleaseRequest): Promise<string | unde
   return request.directory ? (await readPullWorkspaceBinding(request.directory))?.directory : undefined
 }
 
-async function publish(target: ReleaseTarget, request: AppReleaseRequest): Promise<string> {
+async function publish(
+  target: ReleaseTarget,
+  request: AppReleaseRequest,
+  confirm: ToolContext['confirm']
+): Promise<string> {
   const preparation = await preparePublish(target)
   let publishRequest
   try {
@@ -128,16 +132,29 @@ async function publish(target: ReleaseTarget, request: AppReleaseRequest): Promi
     const choices = preparation.options.length > 0 ? ` Allowed versions: ${allowedVersions(preparation)}.` : ''
     throw new CodedError('INVALID_INPUT', `${errorMessage(error, 'Invalid publish request.')}${choices}`)
   }
+  await requireConfirmation(
+    confirm,
+    `Publish ${appName(target)} as version ${oneLine(publishRequest.newVersion, 40)}? ${preparation.isPrivate ? 'It goes live for new installs.' : 'It enters marketplace review.'}`,
+    { outcome: 'nothing was published', alternative: 'run `ghl app publish`' }
+  )
   await executePublish(target, preparation, publishRequest, await boundWorkspace(request))
   return preparation.isPrivate
     ? `Published ${appName(target)} ${publishRequest.newVersion}; it is live for new installs.`
     : `Submitted ${appName(target)} ${publishRequest.newVersion} for marketplace review; get-app shows its status.`
 }
 
-async function withdraw(target: ReleaseTarget, request: AppReleaseRequest): Promise<string> {
+async function withdraw(
+  target: ReleaseTarget,
+  request: AppReleaseRequest,
+  confirm: ToolContext['confirm']
+): Promise<string> {
   const versions = await target.client.listVersions(target.selected.appId)
   const inReview = versions.find(item => REVIEW_STATUSES.includes(normalizeStatus(item.status)))
   if (!inReview) throw new CodedError('INVALID_STATE', `No version of ${appName(target)} is in review.`)
+  await requireConfirmation(confirm, `Withdraw ${appName(target)} ${versionNumber(inReview)} from review?`, {
+    outcome: 'nothing was withdrawn',
+    alternative: 'run `ghl app withdraw`'
+  })
   await withdrawFromReview(await atVersion(target, inReview._id), await boundWorkspace(request))
   return `Withdrew ${appName(target)} ${versionNumber(inReview)} from review; it is a draft again.`
 }
@@ -161,31 +178,50 @@ function deprecationInput(request: AppReleaseRequest): DeprecationRequest & { ve
   return { version: request.version, ...validateDeprecationRequest(deprecation) }
 }
 
-async function deprecate(target: ReleaseTarget, input: DeprecationRequest & { version: string }): Promise<string> {
+async function deprecate(
+  target: ReleaseTarget,
+  input: DeprecationRequest & { version: string },
+  confirm: ToolContext['confirm']
+): Promise<string> {
   const { version, ...deprecation } = input
   const versions = await target.client.listVersions(target.selected.appId)
   const deprecated = await atVersion(target, resolveVersionId(versions, version, ''))
   await prepareDeprecation(deprecated)
+  await requireConfirmation(
+    confirm,
+    `Schedule deprecation of ${appName(target)} ${versionNumber(deprecated.version)} on ${deprecation.date} (${deprecation.timezone})?`,
+    { outcome: 'no deprecation was scheduled', alternative: 'run `ghl app deprecate`' }
+  )
   await executeDeprecation(deprecated, deprecation)
   return `Scheduled deprecation of ${appName(target)} ${versionNumber(deprecated.version)} on ${deprecation.date} (${deprecation.timezone}).`
 }
 
-async function securityReview(target: ReleaseTarget): Promise<string> {
+async function securityReview(target: ReleaseTarget, confirm: ToolContext['confirm']): Promise<string> {
   const { client, selected } = target
   const app = await findAppItemById(client, selected.appId, selected.name)
   const live = await prepareSecurityReview(client, selected.appId, app.agencyInstallCount ?? 0)
+  await requireConfirmation(confirm, `Request a security review of ${appName(target)}?`, {
+    outcome: 'no review was requested',
+    alternative: 'run `ghl app security-review`'
+  })
   await client.requestSecurityReview(selected.appId)
   return `Requested a security review of ${appName(target)} (live ${versionNumber(live)}).`
 }
 
-async function releaseApp(config: CliConfig, request: AppReleaseRequest): Promise<string> {
+/* Every action but create-draft changes what users see, so each asks the
+   user directly once its request has been validated. */
+async function releaseApp(
+  config: CliConfig,
+  request: AppReleaseRequest,
+  confirm: ToolContext['confirm']
+): Promise<string> {
   const deprecation = request.action === 'deprecate' ? deprecationInput(request) : undefined
   const target = await loadTargetContext(await portalClient(config), config, request)
-  if (request.action === 'publish') return publish(target, request)
-  if (request.action === 'withdraw') return withdraw(target, request)
+  if (request.action === 'publish') return publish(target, request, confirm)
+  if (request.action === 'withdraw') return withdraw(target, request, confirm)
   if (request.action === 'create-draft') return createDraft(target)
-  if (deprecation) return deprecate(target, deprecation)
-  return securityReview(target)
+  if (deprecation) return deprecate(target, deprecation, confirm)
+  return securityReview(target, confirm)
 }
 
 async function releaseModule<
@@ -197,7 +233,8 @@ async function releaseModule<
 >(
   resource: WorkflowResource<M, P, W, F, S>,
   client: ApiClient,
-  request: { directory: string; action: 'publish' | 'new-version'; key: string; version?: string; notes?: string }
+  request: { directory: string; action: 'publish' | 'new-version'; key: string; version?: string; notes?: string },
+  confirm: ToolContext['confirm']
 ): Promise<WorkflowReleaseResult> {
   /* Checked before any portal call: a publish without a change log cannot succeed. */
   const notes =
@@ -205,12 +242,13 @@ async function releaseModule<
   const context = await loadWorkflowReleaseContext(resource, request.directory, { purpose: request.action, client })
   if (notes === undefined) return createWorkflowItemVersion(resource, context, request.key)
   const candidates = workflowPublishCandidates(resource, context, request.version)
-  return publishWorkflowItem(
-    resource,
-    context,
-    selectPublishCandidate(resource, context, candidates, request.key),
-    notes
+  const candidate = selectPublishCandidate(resource, context, candidates, request.key)
+  await requireConfirmation(
+    confirm,
+    `Publish workflow ${resource.singular} ${oneLine(candidate.item.key, 100)} version ${oneLine(candidate.version.version, 20)}? A published version can no longer be edited.`,
+    { outcome: 'nothing was published', alternative: `run \`ghl app ${resource.plural} publish\`` }
   )
+  return publishWorkflowItem(resource, context, candidate, notes)
 }
 
 export function releaseToolset(config: CliConfig): Toolset {
@@ -227,7 +265,7 @@ export function releaseToolset(config: CliConfig): Toolset {
           'Releases an app version: publish (private apps go live, public apps enter review), withdraw a review, create a draft from live, schedule deprecation, or request a security review.',
         input: appReleaseInput,
         annotations: RELEASE_WRITE,
-        run: async request => textResult(await releaseApp(config, request))
+        run: async (request, { confirm }) => textResult(await releaseApp(config, request, confirm))
       }),
       defineTool({
         name: 'release-workflow-module',
@@ -236,12 +274,12 @@ export function releaseToolset(config: CliConfig): Toolset {
           'Publishes the pushed draft version of a workflow action or trigger, or starts a new draft version of a published one, then refreshes the workspace files.',
         input: moduleReleaseInput,
         annotations: RELEASE_WRITE,
-        run: async ({ kind, ...request }) => {
+        run: async ({ kind, ...request }, { confirm }) => {
           const client = await portalClient(config)
           const released =
             kind === 'action'
-              ? await releaseModule(WORKFLOW_ACTIONS_RESOURCE, client, request)
-              : await releaseModule(WORKFLOW_TRIGGERS_RESOURCE, client, request)
+              ? await releaseModule(WORKFLOW_ACTIONS_RESOURCE, client, request, confirm)
+              : await releaseModule(WORKFLOW_TRIGGERS_RESOURCE, client, request, confirm)
           return textResult(
             request.action === 'publish'
               ? `Published ${kind} ${released.key} version ${oneLine(released.version, 20)}.`
