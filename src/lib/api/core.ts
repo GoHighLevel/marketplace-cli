@@ -2,7 +2,7 @@ import { isExpired, loadActiveSession, refreshSession, SessionExpiredError } fro
 import { saveProfile, type StoredProfile } from '../auth/token-store.js'
 import type { CliConfig } from '../config/environment.js'
 import { isDeveloperTeamId } from '../shared/validation.js'
-import { REQUEST_TIMEOUT_MS, secureRequestInit } from './request-defaults.js'
+import { isTimeoutError, REQUEST_TIMEOUT_MS, secureRequestInit } from './request-defaults.js'
 import { isRecord, readApiResponse } from './response.js'
 import type { DeveloperTeam } from './types.js'
 import { CLI_VERSION_HEADERS } from './version-header.js'
@@ -14,9 +14,17 @@ interface RequestOptions {
   headers?: Record<string, string>
   /* Overrides the marketplace base URL, e.g. for oauth-service file uploads. */
   baseUrl?: string
+  /* Replaces the default request timeout, e.g. for file uploads. */
+  timeoutMs?: number
 }
 
 const DEVELOPER_TEAM_ROLE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+
+/* fetch reports a refused redirect as a TypeError whose cause names it. */
+function isRefusedRedirect(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined
+  return cause instanceof Error && /redirect/i.test(cause.message)
+}
 
 /* Session, headers, request plumbing, and developer-team resolution shared by
    every portal resource. Resource methods are added through the mixins in
@@ -85,6 +93,15 @@ export class ApiClientCore {
     return { ...additional, ...headers }
   }
 
+  /* The setting that points the CLI at the service a request went to. */
+  private settingFor(baseUrl: string | undefined): string {
+    const target = baseUrl ?? this.config.apiUrl
+    if (target === this.config.oauthUrl) return 'GHL_OAUTH_URL'
+    if (target === this.config.workflowsUrl) return 'GHL_WORKFLOWS_URL'
+    if (target === this.config.conversationsUrl) return 'GHL_CONVERSATIONS_URL'
+    return 'GHL_API_URL'
+  }
+
   /* On 401 the token is refreshed once and the request retried;
      a second 401 surfaces as a login error. */
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -97,32 +114,37 @@ export class ApiClientCore {
     }
 
     const isForm = options.body instanceof FormData
+    const method = options.method ?? 'GET'
+    const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
     const init = (): RequestInit => ({
-      method: options.method ?? 'GET',
+      method,
       headers: this.headers(!isForm, options.headers),
-      ...secureRequestInit(),
+      ...secureRequestInit(timeoutMs),
       ...(options.body !== undefined
         ? { body: isForm ? (options.body as FormData) : JSON.stringify(options.body) }
         : {})
     })
 
+    const describeFailure = (error: unknown): Error => {
+      if (isTimeoutError(error)) {
+        const warning = method === 'GET' ? '' : ' The portal may have applied it anyway; check before retrying.'
+        return new Error(
+          `The request to ${url.origin} timed out after ${Math.round(timeoutMs / 1000)} seconds.${warning}`
+        )
+      }
+      const setting = this.settingFor(options.baseUrl)
+      if (isRefusedRedirect(error)) {
+        return new Error(
+          `${url.origin} redirected the request, which the CLI refuses for requests that carry your login token. Check the ${setting} setting.`
+        )
+      }
+      return new Error(`Cannot reach ${url.origin}. Check your network connection or the ${setting} setting.`)
+    }
     const doFetch = async (): Promise<Response> => {
       try {
         return await fetch(url, init())
       } catch (error) {
-        if (error instanceof Error && error.name === 'TimeoutError') {
-          throw new Error(`The request to ${url.origin} timed out after ${REQUEST_TIMEOUT_MS / 1000} seconds.`)
-        }
-        const target = options.baseUrl ?? this.config.apiUrl
-        const override =
-          target === this.config.oauthUrl
-            ? 'GHL_OAUTH_URL'
-            : target === this.config.workflowsUrl
-              ? 'GHL_WORKFLOWS_URL'
-              : target === this.config.conversationsUrl
-                ? 'GHL_CONVERSATIONS_URL'
-                : 'GHL_API_URL'
-        throw new Error(`Cannot reach ${url.origin}. Check your network connection or the ${override} setting.`)
+        throw describeFailure(error)
       }
     }
 
@@ -133,10 +155,12 @@ export class ApiClientCore {
       res = await doFetch()
     }
     if (res.status === 401) throw new SessionExpiredError()
-    return (await readApiResponse(res, {
-      failureLabel: 'API request failed',
-      responseLabel: 'API request'
-    })) as T
+    try {
+      return (await readApiResponse(res, { failureLabel: 'API request failed', responseLabel: 'API request' })) as T
+    } catch (error) {
+      if (isTimeoutError(error)) throw describeFailure(error)
+      throw error
+    }
   }
 
   async listDeveloperTeams(): Promise<DeveloperTeam[]> {

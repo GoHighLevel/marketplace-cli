@@ -1,3 +1,4 @@
+import { isTimeoutError } from './request-defaults.js'
 import { CodedError } from '../shared/errors.js'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,7 +55,8 @@ export async function readApiResponse(response: Response, options: ResponseOptio
   let text = ''
   try {
     text = await response.text()
-  } catch {
+  } catch (error) {
+    if (isTimeoutError(error)) throw error
     if (response.ok) throw new Error(`${options.responseLabel} response could not be read (${response.status}).`)
   }
   if (!response.ok) {

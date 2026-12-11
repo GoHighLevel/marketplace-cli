@@ -1,5 +1,6 @@
 import type { ApiClientConstructor } from '../core.js'
 import { normalizeUploadResponse } from '../normalizers/uploads.js'
+import { UPLOAD_TIMEOUT_MS } from '../request-defaults.js'
 
 export function withMedia<TBase extends ApiClientConstructor>(Base: TBase) {
   return class extends Base {
@@ -10,7 +11,8 @@ export function withMedia<TBase extends ApiClientConstructor>(Base: TBase) {
       const response = await this.request<unknown>(`/clients/${appId}/files`, {
         method: 'POST',
         body: form,
-        baseUrl: this.config.oauthUrl
+        baseUrl: this.config.oauthUrl,
+        timeoutMs: UPLOAD_TIMEOUT_MS
       })
       return normalizeUploadResponse(response)
     }
