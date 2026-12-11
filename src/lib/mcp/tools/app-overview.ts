@@ -24,8 +24,10 @@ const READINESS_FIXES: Readonly<Record<string, string>> = {
   subAccountPreviewImages: 'update-media screenshots, 3+ with profile sub-account',
   clientKeys: 'manage-client-keys create',
   mcpUrl: 'developer portal only',
-  externalAuth: 'developer portal only',
-  externalAuthConfig: 'developer portal only'
+  externalAuth:
+    'src/external-auth/config.json (guide: fetch-doc ghl-cli:external-auth), then check-workspace and push-workspace',
+  externalAuthConfig:
+    'src/external-auth/config.json (guide: fetch-doc ghl-cli:external-auth), then check-workspace and push-workspace'
 }
 
 function readinessFix(field: string): string | undefined {
@@ -142,6 +144,25 @@ function providersLine(providers: AppOverview['providers']): string {
   return `${label}: ${list(names)}.`
 }
 
+function externalAuthLine(externalAuth: AppOverview['externalAuth']): string {
+  const label = 'External auth'
+  if ('error' in externalAuth) return `${label}: unavailable (${clean(externalAuth.error)}).`
+  const { manifest } = externalAuth.value
+  if (!manifest.enabled) {
+    return `${label}: not configured. Set it up in src/external-auth/config.json of the workspace (pull-app refreshes a workspace that lacks the file; guide: fetch-doc ghl-cli:external-auth).`
+  }
+  const type =
+    manifest.type === 'oauth2'
+      ? `OAuth 2 with ${clean(manifest.oauth2?.externalAppName, 80) || 'an unnamed provider'}${manifest.oauth2?.pkceEnabled ? ' (PKCE)' : ''}`
+      : 'Basic'
+  const traits = [
+    `${manifest.fields.length} installation field(s)`,
+    `Who Am I ${manifest.capabilities.hasWhoAmIApi ? 'on' : 'off'}`,
+    `multi-auth ${manifest.capabilities.multiAuthEnabled ? 'on' : 'off'}`
+  ]
+  return `${label}: ${type}; ${traits.join(', ')}. test-external-auth tries it.`
+}
+
 function missingFields(readiness: PreSubmitValidation): string[] {
   return Object.entries(readiness.mandatoryFields ?? {})
     .filter(([, satisfied]) => !satisfied)
@@ -207,6 +228,7 @@ export function appOverviewText(overview: AppOverview): string {
     moduleLine('Workflow actions', overview.actions),
     moduleLine('Workflow triggers', overview.triggers),
     providersLine(overview.providers),
+    externalAuthLine(overview.externalAuth),
     ...readinessLines(overview)
   ].join('\n')
 }

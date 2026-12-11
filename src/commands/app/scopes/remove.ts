@@ -4,7 +4,13 @@ import { GhlCommand } from '../../../lib/shared/command.js'
 import { errorMessage } from '../../../lib/shared/errors.js'
 import { checkboxSearch, confirm } from '../../../lib/shared/prompts.js'
 import { normalizeVariadicArgs } from '../../../lib/shared/arguments.js'
-import { buildAuthSettingsBody, requireAuthPrereqs, pruneEventsForScopes } from '../../../lib/auth/settings.js'
+import {
+  buildAuthSettingsBody,
+  configuredOAuthScopes,
+  requireAuthPrereqs,
+  pruneEventsForScopes,
+  validateOAuthScopeNames
+} from '../../../lib/auth/settings.js'
 import { followVersionChangeNotes, loadAppContext, versionResult } from '../../../lib/app/section-context.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 
@@ -29,6 +35,7 @@ export default class AppScopesRemove extends GhlCommand {
     let scopes: string[]
     try {
       scopes = normalizeVariadicArgs(argv as string[], 'scope')
+      validateOAuthScopeNames(scopes)
     } catch (error) {
       this.error(errorMessage(error, 'Invalid scope arguments'))
     }
@@ -37,7 +44,7 @@ export default class AppScopesRemove extends GhlCommand {
     }
 
     const context = await loadAppContext(flags.app, json)
-    const current = context.version.allowedScopes ?? []
+    const current = configuredOAuthScopes(context.version)
 
     if (scopes.length === 0) {
       if (current.length === 0) this.error('This app has no scopes to remove.')
@@ -49,10 +56,15 @@ export default class AppScopesRemove extends GhlCommand {
       })
     }
 
-    const next = current.filter(scope => !scopes.includes(scope))
+    const removed = new Set(scopes)
+    const next = current.filter(scope => !removed.has(scope))
     if (next.length === current.length) {
       if (json) {
-        return versionResult(context, { changed: false, scopes: current })
+        return versionResult(context, {
+          changed: false,
+          scopes: context.version.allowedScopes ?? [],
+          optionalScopes: context.version.optionalScopes ?? []
+        })
       }
       this.log('None of the given scopes are currently selected.')
       return
@@ -76,7 +88,11 @@ export default class AppScopesRemove extends GhlCommand {
       if (!ok) return
     }
 
-    const changes = { scopes: next, subscribedEvents: events }
+    const changes = {
+      scopes: (context.version.allowedScopes ?? []).filter(scope => !removed.has(scope)),
+      optionalScopes: (context.version.optionalScopes ?? []).filter(scope => !removed.has(scope)),
+      subscribedEvents: events
+    }
     requireAuthPrereqs(context.version, changes, { allowEmpty: true })
     const body = buildAuthSettingsBody(context.version, changes)
     const result = await withSpinner(
@@ -85,7 +101,7 @@ export default class AppScopesRemove extends GhlCommand {
       { quiet: json }
     )
     if (!json) {
-      this.log(`Scopes updated (${next.length} total).`)
+      this.log(`Scopes updated (${changes.scopes.length} required, ${changes.optionalScopes.length} optional).`)
       if (removedEvents > 0) {
         this.log(`${removedEvents} webhook event subscription(s) depending on removed scopes were unsubscribed.`)
       }
@@ -98,6 +114,10 @@ export default class AppScopesRemove extends GhlCommand {
     const kept = new Set(events.map(event => event.name))
     const unsubscribedEvents = subscribed.filter(event => !kept.has(event.name)).map(event => event.name)
     const pruned = unsubscribedEvents.length > 0 ? { unsubscribedEvents } : {}
-    return versionResult(context, { changed: true, scopes: next, ...pruned }, notes)
+    return versionResult(
+      context,
+      { changed: true, scopes: changes.scopes, optionalScopes: changes.optionalScopes, ...pruned },
+      notes
+    )
   }
 }

@@ -14,8 +14,8 @@ export const READINESS_FIX_HINTS: Readonly<Record<string, string>> = {
   redirectUri: 'ghl app redirect add <url>',
   clientKeys: 'ghl app keys create <name>',
   mcpUrl: 'not configurable in this CLI yet; use the developer portal',
-  externalAuth: 'not configurable in this CLI yet; use the developer portal',
-  externalAuthConfig: 'not configurable in this CLI yet; use the developer portal'
+  externalAuth: 'ghl app external-auth validate',
+  externalAuthConfig: 'ghl app external-auth validate'
 }
 
 export function publishReadinessSymbol(satisfied: boolean): '[✓]' | '[x]' {

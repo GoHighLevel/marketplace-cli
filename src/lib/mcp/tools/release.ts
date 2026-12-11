@@ -217,7 +217,7 @@ export function releaseToolset(config: CliConfig): Toolset {
   return {
     name: 'release',
     instructions: [
-      "Release only on the user's explicit request: push-workspace first, check get-app readiness, then release-app or release-workflow-module."
+      'Release only when the user asks: push-workspace first, check get-app readiness, then release-app or release-workflow-module.'
     ],
     tools: [
       defineTool({

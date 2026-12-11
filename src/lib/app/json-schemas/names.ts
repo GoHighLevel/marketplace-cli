@@ -5,7 +5,8 @@ export const JSON_SCHEMA_NAMES = [
   'workflow-trigger',
   'conversation-provider',
   'subscription',
-  'usage-based'
+  'usage-based',
+  'external-auth'
 ] as const
 
 export type JsonSchemaName = (typeof JSON_SCHEMA_NAMES)[number]
@@ -17,7 +18,8 @@ export const JSON_SCHEMA_RELATIVE_PATHS: Readonly<Record<JsonSchemaName, string>
   'workflow-trigger': '.ghl/schemas/ghl-workflow-trigger.schema.json',
   'conversation-provider': '.ghl/schemas/ghl-conversation-provider.schema.json',
   subscription: '.ghl/schemas/ghl-subscription.schema.json',
-  'usage-based': '.ghl/schemas/ghl-usage-based.schema.json'
+  'usage-based': '.ghl/schemas/ghl-usage-based.schema.json',
+  'external-auth': '.ghl/schemas/ghl-external-auth.schema.json'
 }
 
 export const JSON_SCHEMA_REFERENCES: Readonly<Record<JsonSchemaName, string>> = {
@@ -27,5 +29,6 @@ export const JSON_SCHEMA_REFERENCES: Readonly<Record<JsonSchemaName, string>> = 
   'workflow-trigger': '../../../../.ghl/schemas/ghl-workflow-trigger.schema.json',
   'conversation-provider': '../../../.ghl/schemas/ghl-conversation-provider.schema.json',
   subscription: '../../.ghl/schemas/ghl-subscription.schema.json',
-  'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json'
+  'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json',
+  'external-auth': '../../.ghl/schemas/ghl-external-auth.schema.json'
 }

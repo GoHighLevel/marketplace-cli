@@ -34,7 +34,7 @@ describe('scaffoldWorkflowItem', () => {
       version: '1.0',
       file: path.join(directory, 'src', 'modules', 'workflows', 'actions', 'send-sms.json'),
       prerequisites: [
-        'ghl-app.json.oauth.allowedScopes must include "workflows.readonly" before workflow actions can be pushed or published.'
+        'ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "workflows.readonly" before workflow actions can be pushed or published.'
       ]
     })
     const handler = path.join(path.dirname(created.file), 'code', 'send_sms.1.0.ts')

@@ -102,6 +102,7 @@ function isAppVersion(value: unknown): value is AppVersion {
         'previewImageUrls',
         'subAccountPreviewImageUrls',
         'allowedScopes',
+        'optionalScopes',
         'redirectUris'
       ],
       true

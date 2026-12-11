@@ -37,6 +37,7 @@ export interface AppManifest {
   }
   oauth: {
     allowedScopes: string[]
+    optionalScopes?: string[]
     redirectUris: string[]
     defaults: { clientKey: null | string; redirectUrl: null | string }
     clientKeys: Array<{ id: string; name: string; isDefault: boolean }>
@@ -149,6 +150,7 @@ export function buildAppFiles(version: AppVersion): AppFiles {
       },
       oauth: {
         allowedScopes: version.allowedScopes ?? [],
+        optionalScopes: version.optionalScopes ?? [],
         redirectUris: version.redirectUris ?? [],
         defaults: {
           clientKey: version.defaults?.clientKey ?? null,

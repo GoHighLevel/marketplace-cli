@@ -8,12 +8,32 @@ import { codedErrorText } from '../shared/errors.js'
    without an answer (headless clients close it without showing it). */
 export type Confirmation = 'accept' | 'decline' | 'cancel'
 
+/* A text field of a form the client shows the user. */
+export interface FormField {
+  type: 'string'
+  title?: string
+  description?: string
+}
+
+export interface FormAnswer {
+  action: Confirmation
+  /* The values the user entered, on accept. */
+  content?: Record<string, unknown>
+}
+
 export interface ToolContext {
   signal: AbortSignal
   /* Asks the user directly through the client (MCP elicitation), so the model
      can neither see nor answer the question. Resolves to undefined when the
      client cannot ask. */
   confirm: (message: string) => Promise<Confirmation | undefined>
+  /* Asks the user for values through the client's own form; they reach the
+     server without passing through the model or the tool arguments. */
+  ask: (
+    message: string,
+    fields: Record<string, FormField>,
+    required: readonly string[]
+  ) => Promise<FormAnswer | undefined>
 }
 
 export interface ToolSpec<Input extends z.ZodRawShape> {
@@ -50,14 +70,14 @@ export function errorResult(error: unknown, signal?: AbortSignal): CallToolResul
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
-function confirmation(server: McpServer, signal: AbortSignal): ToolContext['confirm'] {
-  return async message => {
+function form(server: McpServer, signal: AbortSignal): ToolContext['ask'] {
+  return async (message, fields, required) => {
     if (!server.server.getClientCapabilities()?.elicitation?.form) return undefined
     const answer = await server.server.elicitInput(
-      { mode: 'form', message, requestedSchema: { type: 'object', properties: {} } },
+      { mode: 'form', message, requestedSchema: { type: 'object', properties: fields, required: [...required] } },
       { signal }
     )
-    return answer.action
+    return { action: answer.action, ...(answer.content ? { content: answer.content } : {}) }
   }
 }
 
@@ -75,10 +95,12 @@ export function defineTool<Input extends z.ZodRawShape>(spec: ToolSpec<Input>): 
         annotations: spec.annotations
       },
       async (input, extra) => {
+        const ask = form(server, extra.signal)
         try {
           return await spec.run(input as z.infer<z.ZodObject<Input>>, {
             signal: extra.signal,
-            confirm: confirmation(server, extra.signal)
+            confirm: async message => (await ask(message, {}, []))?.action,
+            ask
           })
         } catch (error) {
           return errorResult(error, extra.signal)

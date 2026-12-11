@@ -4,6 +4,7 @@ import { validateHttpUrl, validateHttpsUrl } from '../shared/validation.js'
 
 export interface AuthSettingsChanges {
   scopes?: string[]
+  optionalScopes?: string[]
   redirectUris?: string[]
   webhookUrl?: string
   subscribedEvents?: Array<{ name: string; url?: string }>
@@ -15,9 +16,18 @@ export function buildAuthSettingsBody(version: AppVersion, changes: AuthSettings
   return {
     bypassDraft: false,
     scopes: changes.scopes ?? version.allowedScopes ?? [],
+    optionalScopes: changes.optionalScopes ?? version.optionalScopes ?? [],
     redirectUris: changes.redirectUris ?? version.redirectUris ?? [],
     webhookUrl: changes.webhookUrl ?? version.webhookUrl ?? '',
     subscribedEvents: changes.subscribedEvents ?? version.subscribedEvents ?? []
+  }
+}
+
+export function validateOAuthScopeNames(scopes: readonly string[]): void {
+  if (scopes.some(scope => !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(scope))) {
+    throw new Error(
+      'OAuth scope names must be 1-200 characters and contain only letters, numbers, dots, slashes, colons, underscores, or hyphens.'
+    )
   }
 }
 
@@ -28,14 +38,20 @@ export function requireAuthPrereqs(
   changes: AuthSettingsChanges,
   options: { allowEmpty?: boolean } = {}
 ): void {
-  const scopes = changes.scopes ?? version.allowedScopes ?? []
+  const requiredScopes = changes.scopes ?? version.allowedScopes ?? []
+  const scopes = configuredOAuthScopes({
+    allowedScopes: requiredScopes,
+    optionalScopes: changes.optionalScopes ?? version.optionalScopes
+  })
   const redirectUris = changes.redirectUris ?? version.redirectUris ?? []
-  if (scopes.some(scope => !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(scope))) {
+  validateOAuthScopeNames(scopes)
+  if (new Set(scopes).size !== scopes.length) throw new Error('OAuth settings cannot contain duplicate scopes.')
+  /* The settings API rejects an empty required list even when optional scopes exist. */
+  if (requiredScopes.length === 0 && scopes.length > 0) {
     throw new Error(
-      'OAuth scope names must be 1-200 characters and contain only letters, numbers, dots, slashes, colons, underscores, or hyphens.'
+      'The marketplace settings API requires at least one required OAuth scope. Keep one in oauth.allowedScopes; optional-only saves are not currently supported.'
     )
   }
-  if (new Set(scopes).size !== scopes.length) throw new Error('OAuth settings cannot contain duplicate scopes.')
   if (new Set(redirectUris).size !== redirectUris.length) {
     throw new Error('OAuth settings cannot contain duplicate redirect URIs.')
   }
@@ -76,6 +92,32 @@ export function requireAuthPrereqs(
     const result = validateHttpsUrl(event.url, `Webhook URL for ${event.name}`, { publicOnly: true })
     if (result !== true) throw new Error(result)
   }
+}
+
+export function configuredOAuthScopes(selection: {
+  allowedScopes?: readonly string[]
+  optionalScopes?: readonly string[]
+}): string[] {
+  return [...(selection.allowedScopes ?? []), ...(selection.optionalScopes ?? [])]
+}
+
+export function updateOAuthScopes(
+  version: AppVersion,
+  requested: string[],
+  mode?: 'required' | 'optional'
+): { scopes: string[]; optionalScopes: string[] } {
+  const required = new Set(version.allowedScopes ?? [])
+  const optional = new Set(version.optionalScopes ?? [])
+  for (const scope of requested) {
+    if (mode === 'optional') {
+      required.delete(scope)
+      optional.add(scope)
+    } else if (mode === 'required' || !optional.has(scope)) {
+      optional.delete(scope)
+      required.add(scope)
+    }
+  }
+  return { scopes: [...required], optionalScopes: [...optional] }
 }
 
 /* Removing a scope must also drop the webhook events that scope enables —
@@ -135,6 +177,7 @@ export function scopeCatalogEntries(catalog: unknown, userTypes: string[] = []):
     throw new Error('OAuth scope catalog returned an unexpected response.')
   }
   const scopes = catalog.map(item => (item as Record<string, unknown>).scope as string)
+  validateOAuthScopeNames(scopes)
   if (new Set(scopes).size !== scopes.length) {
     throw new Error('OAuth scope catalog returned a duplicate scope.')
   }

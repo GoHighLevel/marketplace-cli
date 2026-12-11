@@ -25,7 +25,7 @@ describe('workflow trigger app prerequisites', () => {
         userTypes: ['Agency']
       })
     ).toEqual([
-      'ghl-app.json.oauth.allowedScopes must include "workflows.readonly" before workflow triggers can be pushed or published.',
+      'ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "workflows.readonly" before workflow triggers can be pushed or published.',
       'ghl-app.json.oauth.redirectUris must contain at least one OAuth redirect URI before workflow triggers can be pushed or published.',
       'ghl-app.json.oauth.clientKeys must contain at least one client key before workflow triggers can be pushed or published.',
       'ghl-app.json.listing.userTypes must include "Location" before workflow triggers can be pushed or published.'

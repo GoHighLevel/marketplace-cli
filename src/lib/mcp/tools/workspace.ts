@@ -38,6 +38,7 @@ const MODULE_LABELS: Readonly<Record<WorkspaceModuleName, string>> = {
   triggers: 'Workflow triggers',
   conversationProviders: 'Conversation providers',
   billing: 'Billing plans and meters',
+  externalAuth: 'External authentication',
   app: 'App (ghl-app.json, webhooks)'
 }
 const MODULE_GUIDES: Readonly<Record<WorkflowModuleKind, string>> = {
@@ -60,7 +61,8 @@ type ScaffoldOutcome = { request: WorkflowModuleRequest } & ({ created: Workflow
 
 const PLAN_ID = /^[0-9a-f]{12}$/
 
-const workspaceDirectory = () => absolutePath().describe('Absolute path of the app workspace or any folder inside it.')
+export const workspaceDirectory = () =>
+  absolutePath().describe('Absolute path of the app workspace or any folder inside it.')
 
 const scaffoldInput = {
   directory: workspaceDirectory(),
@@ -136,7 +138,7 @@ function moduleText(module: ModuleCheck, compared: boolean): string {
     ...(module.conflicts.length > 0 ? [`conflicts: ${listed(module.conflicts)}`] : []),
     ...(module.operations.length > 0 && module.errors.length === 0 ? [`push: ${listed(module.operations)}`] : []),
     ...(module.secretTargets.length > 0
-      ? [`sends header secrets to new destinations (the user must approve): ${listed(module.secretTargets)}`]
+      ? [`sends secrets to new destinations (the user must approve): ${listed(module.secretTargets)}`]
       : []),
     ...(module.remoteError ? [`portal comparison failed: ${oneLine(module.remoteError)}`] : [])
   ]
@@ -152,6 +154,10 @@ function nextStep(check: WorkspaceCheck): string {
   }
   if (modules.some(module => module.conflicts.length > 0)) {
     return 'Next: the portal changed the same fields since the last pull. Ask the user which value to keep; pull-app with force: true takes the portal version, then reapply the local edits.'
+  }
+  const unreachable = modules.filter(module => module.remoteError).map(module => MODULE_LABELS[module.name])
+  if (unreachable.length > 0) {
+    return `Next: the portal comparison failed for ${unreachable.join(', ')}; check the connection and the login, then call check-workspace again.`
   }
   if (check.planId) {
     return `Next: show the user these changes; once they approve, call push-workspace with planId ${check.planId}.`
@@ -194,7 +200,7 @@ function pushApprovalMessage(check: WorkspaceCheck): string {
     ...changes,
     ...(providersChange ? ['Conversation provider changes apply to installed sub-accounts immediately.'] : []),
     ...(secrets.length > 0
-      ? ['Header secrets sent to new destinations:', ...secrets.map(secret => `- ${oneLine(secret, 300)}`)]
+      ? ['Secrets sent to new destinations:', ...secrets.map(secret => `- ${oneLine(secret, 300)}`)]
       : [])
   ].join('\n')
 }
@@ -234,7 +240,7 @@ async function approvePush(check: WorkspaceCheck, confirm: ToolContext['confirm'
   if (answer === undefined && secrets.length > 0) {
     throw new CodedError(
       'CONFIRMATION_REQUIRED',
-      `This push sends header secrets to new destinations (${secrets.map(secret => oneLine(secret, 300)).join('; ')}). That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app actions push, ghl app triggers push).`
+      `This push sends secrets to new destinations (${secrets.map(secret => oneLine(secret, 300)).join('; ')}). That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app actions push, ghl app triggers push, ghl app external-auth push).`
     )
   }
 }
@@ -252,8 +258,10 @@ function pushResultLine(result: ModulePushResult): string {
 export function nextAfterPush(results: readonly ModulePushResult[]): string {
   const drafted = (name: 'actions' | 'triggers') =>
     results.some(result => result.name === name && result.applied.some(operation => !operation.startsWith('delete')))
+  const externalAuth = results.some(result => result.name === 'externalAuth' && result.applied.length > 0)
+  const tryAuth = externalAuth ? 'test-external-auth tries the pushed external auth; ' : ''
   if (!drafted('actions') && !drafted('triggers')) {
-    return 'Next: get-app shows publish readiness; release-app publishes when the user asks.'
+    return `Next: ${tryAuth}get-app shows publish readiness; release-app publishes when the user asks.`
   }
   const test = drafted('actions') ? 'test-workflow-action tries actions; ' : ''
   return `Next: ${test}when the user asks, release-workflow-module publishes action and trigger drafts and release-app the app.`
@@ -279,7 +287,7 @@ function testText(run: WorkflowActionTestRun): string {
 }
 
 /* The workspace containing `directory`, or an error listing those below it. */
-async function requireWorkspace(directory: string): Promise<PullWorkspaceBinding> {
+export async function requireWorkspace(directory: string): Promise<PullWorkspaceBinding> {
   const binding = await readPullWorkspaceBinding(directory)
   if (binding) return binding
   const found = await findWorkspacesBelow(directory)
@@ -366,14 +374,14 @@ export function workspaceToolset(config: CliConfig): Toolset {
   return {
     name: 'workspace',
     instructions: [
-      'After editing workspace files, call check-workspace and fix every error. Push only after the user approves the listed changes, with push-workspace and the planId from check-workspace.'
+      'After editing workspace files, call check-workspace and fix every error. Push only after the user approves the listed changes, with push-workspace and its planId.'
     ],
     tools: [
       defineTool({
         name: 'check-workspace',
         title: 'Validate an app workspace and compare it with the portal',
         description:
-          'Validates every file of a local app workspace (app, webhooks, workflow actions and triggers, conversation providers, billing) and compares it with the developer portal: local changes, portal changes, conflicts, and the push commands. Lists the workspaces below a folder that is not one.',
+          'Validates every file of a local app workspace (app, webhooks, workflow actions and triggers, conversation providers, billing, external auth) and compares it with the developer portal: local changes, portal changes, conflicts, and the push plan. Lists the workspaces below a folder that is not one.',
         input: checkInput,
         annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
         run: async ({ directory, remote }) => {
@@ -409,7 +417,7 @@ export function workspaceToolset(config: CliConfig): Toolset {
         name: 'push-workspace',
         title: 'Push a reviewed workspace plan to the portal',
         description:
-          'Applies the plan check-workspace returned (app, webhooks, workflow actions and triggers, conversation providers, billing) in the order the portal requires, verifies it, and updates the local baseline. Refuses if anything changed since the plan was made.',
+          'Applies the plan check-workspace returned (app, webhooks, workflow actions and triggers, conversation providers, billing, external auth) in the order the portal requires, verifies it, and updates the local baseline. Refuses if anything changed since the plan was made.',
         input: pushInput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         run: async ({ directory, planId }, { confirm }) => {

@@ -3,6 +3,7 @@ import { getJsonSchema, JSON_SCHEMA_NAMES, type JsonSchemaName } from '../app/js
 import { buildHighLevelAppGuide } from '../app/structure-guide.js'
 import { buildBillingGuide } from '../billing/guide.js'
 import { buildConversationProvidersGuide } from '../conversations-providers/guide.js'
+import { buildExternalAuthGuide } from '../external-auth/guide.js'
 import { CodedError } from '../shared/errors.js'
 import { buildWorkflowActionsGuide } from '../workflows/actions/guide.js'
 import { buildWorkflowTriggersGuide } from '../workflows/triggers/guide.js'
@@ -25,6 +26,7 @@ const CLI_GUIDES: Readonly<Record<string, () => string>> = {
   'workflow-triggers': buildWorkflowTriggersGuide,
   billing: buildBillingGuide,
   'conversation-providers': buildConversationProvidersGuide,
+  'external-auth': buildExternalAuthGuide,
   commands: () => `# HighLevel CLI command reference\n\n${buildManagedCommandReference()}`
 }
 
@@ -35,7 +37,8 @@ const SCHEMA_FILES: Readonly<Record<JsonSchemaName, string>> = {
   'workflow-trigger': 'src/modules/workflows/triggers/<name>.json',
   'conversation-provider': 'src/modules/conversations-providers/<name>.json',
   subscription: 'src/billing/subscription.json',
-  'usage-based': 'src/billing/usage-based.json'
+  'usage-based': 'src/billing/usage-based.json',
+  'external-auth': 'src/external-auth/config.json'
 }
 
 function isSchemaName(name: string): name is JsonSchemaName {
