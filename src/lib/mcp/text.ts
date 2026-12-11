@@ -8,7 +8,7 @@ export function oneLine(value: string | number | undefined | null, maxLength = 2
 
 const FENCE = 'untrusted-content'
 /* A closing fence in any case or spacing the model might read as one. */
-const CLOSING_FENCE = /<\/\s*untrusted-content\b[^>]*>/gi
+const CLOSING_FENCE = /<\s*\/\s*untrusted-content\b[^>]*>/gi
 
 /* One line that says what the fenced text is, before the first fence. */
 export function untrustedNote(what: string): string {

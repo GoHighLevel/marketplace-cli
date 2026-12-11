@@ -2,10 +2,13 @@ import { spawn } from 'node:child_process'
 import os from 'node:os'
 
 import { findExecutable, quoteForWindowsShell } from '../shared/executable.js'
+import { validateRegistry } from '../mcp/launch.js'
 
 export const MARKETPLACE_CLI_LATEST = '@gohighlevel/marketplace-cli@latest'
 /* Pinned so a project .npmrc or user config cannot point the update elsewhere. */
 export const NPM_REGISTRY = 'https://registry.npmjs.org/'
+/* The package managers whose global install takes a --registry argument. */
+export const REGISTRY_PACKAGE_MANAGERS: readonly PackageManager[] = ['npm', 'pnpm', 'yarn']
 
 export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun', 'volta'] as const
 
@@ -58,6 +61,16 @@ export function detectPackageManager(
     if (match) return match[1]
   }
   return packageManagerFromUserAgent(userAgent) ?? 'npm'
+}
+
+/* The registry argument reaches cmd.exe unquoted on Windows, so a mirror is
+   limited to the characters a registry URL needs: a host, a port, and a path. */
+export function validateUpdateRegistry(value: string): string {
+  const registry = validateRegistry(value)
+  if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9._~/-]*)?$/.test(registry)) {
+    throw new Error(`--registry must be a plain https URL with only a host, port, and path, got "${value}".`)
+  }
+  return registry
 }
 
 export function buildUpdateInvocation(

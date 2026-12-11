@@ -112,6 +112,9 @@ function isPrivateIpv6(host: string): boolean {
   /* 100::/64 discard-only, 2001::/32 Teredo (an obfuscated IPv4 tunnel), 2001:db8::/32 documentation. */
   if (prefix(0x01, 0x00) && bytes.slice(2, 8).every(byte => byte === 0)) return true
   if (prefix(0x20, 0x01, 0x00, 0x00) || prefix(0x20, 0x01, 0x0d, 0xb8)) return true
+  /* 2001:10::/28 and 2001:20::/28 ORCHID, 3fff::/20 documentation, 5f00::/16 SRv6 SIDs. */
+  if (prefix(0x20, 0x01, 0x00) && ((bytes[3] & 0xf0) === 0x10 || (bytes[3] & 0xf0) === 0x20)) return true
+  if ((bytes[0] === 0x3f && (bytes[1] & 0xf0) === 0xf0) || prefix(0x5f, 0x00)) return true
   /* ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (IPv4-translated). */
   if (zeroThrough(8) && bytes[8] === 0xff && bytes[9] === 0xff && bytes[10] === 0 && bytes[11] === 0) {
     return isPrivateIpv4(embeddedIpv4(bytes, 12))

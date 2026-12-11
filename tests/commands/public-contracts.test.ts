@@ -175,6 +175,22 @@ describe('public command contracts', () => {
     expect((JSON.parse(insecure.stdout) as { error: { message: string } }).error.message).toMatch(
       /--registry must be an https URL/
     )
+
+    const ignored = await runCommand(Update, [
+      '--dry-run',
+      '--package-manager',
+      'bun',
+      '--registry',
+      'https://npm.example.com/',
+      '--json'
+    ])
+    expect(ignored.exitCode).not.toBe(0)
+    expect((JSON.parse(ignored.stdout) as { error: { message: string } }).error.message).toBe(
+      '--registry applies to npm, pnpm, and yarn; bun reads the registry from its own configuration.'
+    )
+
+    const bun = await runCommand(Update, ['--dry-run', '--package-manager', 'bun', '--json'])
+    expect(JSON.parse(bun.stdout)).not.toHaveProperty('registry')
   })
 
   it('documents app-create choices and fails closed when automation omits them', async () => {

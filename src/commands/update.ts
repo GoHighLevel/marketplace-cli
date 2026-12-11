@@ -1,6 +1,5 @@
 import { Flags } from '@oclif/core'
 
-import { validateRegistry } from '../lib/mcp/launch.js'
 import { GhlCommand } from '../lib/shared/command.js'
 import {
   buildUpdateInvocation,
@@ -10,7 +9,9 @@ import {
   NPM_REGISTRY,
   PACKAGE_MANAGERS,
   type PackageManager,
-  runUpdateInvocation
+  REGISTRY_PACKAGE_MANAGERS,
+  runUpdateInvocation,
+  validateUpdateRegistry
 } from '../lib/update/service.js'
 
 export default class Update extends GhlCommand {
@@ -43,14 +44,20 @@ export default class Update extends GhlCommand {
       flags['package-manager'] === 'auto'
         ? detectPackageManager([process.argv[1], this.config.root], process.env.npm_config_user_agent)
         : (flags['package-manager'] as PackageManager)
-    const registry = flags.registry ? validateRegistry(flags.registry) : NPM_REGISTRY
+    const registry = flags.registry === undefined ? NPM_REGISTRY : validateUpdateRegistry(flags.registry)
+    const honoursRegistry = REGISTRY_PACKAGE_MANAGERS.includes(packageManager)
+    if (flags.registry !== undefined && !honoursRegistry) {
+      throw new Error(
+        `--registry applies to npm, pnpm, and yarn; ${packageManager} reads the registry from its own configuration.`
+      )
+    }
     const invocation = buildUpdateInvocation(packageManager, process.platform, registry)
     const command = formatUpdateInvocation(invocation)
     const result = {
       package: MARKETPLACE_CLI_LATEST,
       currentVersion: this.config.version,
       packageManager,
-      registry,
+      ...(honoursRegistry ? { registry } : {}),
       command,
       dryRun: flags['dry-run']
     }

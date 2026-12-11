@@ -8,7 +8,8 @@ import {
   detectPackageManager,
   formatUpdateInvocation,
   resolveUpdateCommand,
-  runUpdateInvocation
+  runUpdateInvocation,
+  validateUpdateRegistry
 } from '../../../src/lib/update/service.js'
 
 const REGISTRY = '--registry=https://registry.npmjs.org/'
@@ -59,6 +60,21 @@ describe('CLI self-update', () => {
     expect(formatUpdateInvocation(buildUpdateInvocation('yarn', 'darwin', 'https://npm.example.com/'))).toBe(
       'yarn global add @gohighlevel/marketplace-cli@latest --registry=https://npm.example.com/'
     )
+  })
+
+  it('accepts only a plain https mirror, since the argument reaches the Windows shell unquoted', () => {
+    expect(validateUpdateRegistry('https://npm.example.com:8443/npm/')).toBe('https://npm.example.com:8443/npm/')
+    expect(validateUpdateRegistry(' https://npm.example.com ')).toBe('https://npm.example.com/')
+    for (const value of [
+      'https://a.example.com/?x=1&calc.exe',
+      'https://a.example.com/x|whoami',
+      'https://a.example.com/x^%PATH%',
+      'https://a.example.com/x#frag',
+      'https://a.example.com/x y',
+      'http://a.example.com/'
+    ]) {
+      expect(() => validateUpdateRegistry(value), value).toThrow(/--registry must be/)
+    }
   })
 
   it('runs Windows package-manager shims through the shell with fixed arguments', () => {
