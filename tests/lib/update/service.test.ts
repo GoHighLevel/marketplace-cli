@@ -105,8 +105,11 @@ describe('CLI self-update', () => {
 
   it('runs the package manager from the home directory, not the project', async () => {
     const invocation = { command: 'sh', args: ['-c', 'pwd >&2; exit 3'], shell: false }
-    await expect(runUpdateInvocation(invocation, true, { platform: 'linux', homeDirectory: dir })).rejects.toThrow(
-      `Package manager failed: ${await fs.realpath(dir)}`
+    /* Resolved before the call: an await inside the matcher's arguments would
+       leave the rejection unhandled while the child exits. */
+    const home = await fs.realpath(dir)
+    await expect(runUpdateInvocation(invocation, true, { platform: 'linux', homeDirectory: home })).rejects.toThrow(
+      `Package manager failed: ${home}`
     )
   })
 })
