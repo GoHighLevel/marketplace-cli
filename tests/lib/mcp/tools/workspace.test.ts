@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { getSelectedApp } from '../../../../src/lib/config/selection-store.js'
+import { writeConversationProvidersWorkspace } from '../../../../src/lib/conversations-providers/workspace.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { nextAfterPush, workspaceToolset } from '../../../../src/lib/mcp/tools/workspace.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
@@ -258,9 +259,40 @@ describe('push-workspace', () => {
     const planId = planIdOf(await check({}))
 
     expect(textOf(await push({ planId }))).toBe(
-      "CONFIRMATION_REQUIRED: This push changes oauth.redirectUris. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push)."
+      "CONFIRMATION_REQUIRED: This push changes oauth.redirectUris. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push, ghl app conversation-providers push)."
     )
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('never pushes conversation provider changes without the user answering', async () => {
+    const fetch = routePortal({
+      [`GET ${API}/app/app-1/versions/version-1`]: completeAppVersion(),
+      [`GET ${API}/app/app-1/conversationProviders?limit=100&skip=0`]: { conversationProviders: [], count: 0 }
+    })
+    vi.stubGlobal('fetch', fetch)
+    await writeConversationProvidersWorkspace(
+      directory,
+      {
+        schemaVersion: 1,
+        appId: 'app-1',
+        providers: [
+          {
+            key: 'acme-sms',
+            name: 'Acme SMS',
+            type: 'SMS',
+            deliveryUrl: 'https://acme.example.com/sms',
+            isCustom: false
+          }
+        ]
+      },
+      { schemaVersion: 1, appId: 'app-1', providers: [] }
+    )
+    const planId = planIdOf(await check({}))
+
+    expect(textOf(await push({ planId }))).toBe(
+      "CONFIRMATION_REQUIRED: This push changes conversation providers (create-provider:acme-sms), which installed sub-accounts use immediately. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push, ghl app conversation-providers push)."
+    )
+    expect(fetch.mock.calls.some(([, init]) => init?.method !== 'GET' && init?.method !== undefined)).toBe(false)
   })
 
   it('pushes nothing when the files changed after the plan was made', async () => {

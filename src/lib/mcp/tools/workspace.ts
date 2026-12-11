@@ -230,10 +230,15 @@ function sensitiveAppChanges(check: WorkspaceCheck): string[] {
     .flatMap(module => module.localChanges.filter(isSensitiveAppPath))
 }
 
+/* Provider changes reach every installed sub-account as soon as they land. */
+function providerOperations(check: WorkspaceCheck): string[] {
+  return check.modules.filter(module => module.name === 'conversationProviders').flatMap(module => module.operations)
+}
+
 /* The user approves the push directly. Without a client that can ask, the
    client's own tool approval stands in, except for secrets sent somewhere
-   new and for scope, redirect URI, and webhook changes, which never go out
-   without the user's direct yes. */
+   new, for scope, redirect URI, and webhook changes, and for conversation
+   provider changes, which never go out without the user's direct yes. */
 async function approvePush(check: WorkspaceCheck, confirm: ToolContext['confirm']): Promise<void> {
   const answer = await confirm(pushApprovalMessage(check))
   if (answer === 'decline') throw new CodedError('DECLINED', 'The user declined the push; nothing was pushed.')
@@ -242,16 +247,22 @@ async function approvePush(check: WorkspaceCheck, confirm: ToolContext['confirm'
   if (answer !== undefined) return
   const secrets = check.modules.flatMap(module => module.secretTargets)
   const sensitive = sensitiveAppChanges(check)
+  const providers = providerOperations(check)
   const reasons = [
     ...(secrets.length > 0
       ? [`sends header secrets to new destinations (${secrets.map(secret => oneLine(secret, 300)).join('; ')})`]
       : []),
-    ...(sensitive.length > 0 ? [`changes ${sensitive.map(path => oneLine(path, 200)).join(', ')}`] : [])
+    ...(sensitive.length > 0 ? [`changes ${sensitive.map(path => oneLine(path, 200)).join(', ')}`] : []),
+    ...(providers.length > 0
+      ? [
+          `changes conversation providers (${providers.map(operation => oneLine(operation, 200)).join(', ')}), which installed sub-accounts use immediately`
+        ]
+      : [])
   ]
   if (reasons.length > 0) {
     throw new CodedError(
       'CONFIRMATION_REQUIRED',
-      `This push ${reasons.join(' and ')}. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push).`
+      `This push ${reasons.join(' and ')}. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push, ghl app conversation-providers push).`
     )
   }
 }
