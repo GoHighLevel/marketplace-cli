@@ -4,6 +4,7 @@ import AjvModule, { type Ajv as AjvInstance, type ErrorObject, type Options, typ
 import { writeTextFileAtomic } from '../shared/atomic-file.js'
 import { appSchema } from './json-schemas/app.js'
 import { subscriptionSchema, usageBasedSchema } from './json-schemas/billing.js'
+import { conversationProviderSchema } from './json-schemas/conversation-provider.js'
 import type { JsonSchema } from './json-schemas/builders.js'
 import {
   JSON_SCHEMA_NAMES,
@@ -28,6 +29,7 @@ const JSON_SCHEMAS: Readonly<Record<JsonSchemaName, JsonSchema>> = {
   webhooks: webhookSchema,
   'workflow-action': workflowActionSchema,
   'workflow-trigger': workflowTriggerSchema,
+  'conversation-provider': conversationProviderSchema,
   subscription: subscriptionSchema,
   'usage-based': usageBasedSchema
 }
@@ -56,6 +58,7 @@ const JSON_SCHEMA_FILE_MATCHES: Readonly<Record<JsonSchemaName, string[]>> = {
   webhooks: ['src/webhooks/ghl-webhooks.json'],
   'workflow-action': ['src/modules/workflows/actions/*.json'],
   'workflow-trigger': ['src/modules/workflows/triggers/*.json'],
+  'conversation-provider': ['src/modules/conversations-providers/*.json'],
   subscription: ['src/billing/subscription.json'],
   'usage-based': ['src/billing/usage-based.json']
 }

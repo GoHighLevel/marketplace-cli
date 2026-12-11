@@ -183,17 +183,20 @@ function installerFor(target: 'sub-account' | 'agency', installer: 'everyone' | 
 }
 
 function pulledText(directory: string, snapshot: PullSnapshot): string {
-  const { version, workflowActions, workflowTriggers, billing } = snapshot
+  const { version, workflowActions, workflowTriggers, billing, conversationProviders } = snapshot
   const counts = [
     [workflowActions.actions.length, 'workflow action(s)'],
     [workflowTriggers.triggers.length, 'workflow trigger(s)'],
+    [conversationProviders.length, 'conversation provider(s)'],
     [billing.subscriptions.plans.length + billing.usage.meters.length, 'billing plan(s) and meter(s)']
   ] as const
   const contents = counts.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`)
   const others = snapshot.versions.filter(item => item._id !== version._id)
   return [
     `Pulled "${oneLine(pulledSelection(snapshot).name, 100)}" ${versionLabel(version)} (appId ${oneLine(snapshot.selected.appId, 128)}, versionId ${oneLine(version._id, 128)}) into ${directory}.`,
-    contents.length > 0 ? `Contains ${contents.join(', ')}.` : 'No workflow actions, triggers, or billing plans yet.',
+    contents.length > 0
+      ? `Contains ${contents.join(', ')}.`
+      : 'No workflow actions, triggers, conversation providers, or billing plans yet.',
     ...(others.length > 0
       ? [
           `Other versions: ${others.map(item => `${versionLabel(item)} (${oneLine(item._id, 128)})`).join('; ')}. Pass version to pull one instead.`

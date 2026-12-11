@@ -79,6 +79,39 @@ afterEach(async () => {
 })
 
 describe('billing command context', () => {
+  it('does not read conversation provider files unless a new provider meter needs them', async () => {
+    const workspace = await billingWorkspace()
+    const providers = path.join(workspace.directory, 'src', 'modules', 'conversations-providers')
+    await fs.mkdir(providers, { recursive: true })
+    await fs.writeFile(path.join(providers, 'broken.json'), '{ not json')
+    expect(await validateLocalBillingIntent(workspace)).toEqual([])
+  })
+
+  it('keeps existing provider meters valid in a workspace pulled before providers, and asks for a pull only for new ones', async () => {
+    const workspace = await billingWorkspace()
+    const meter = {
+      id: 'meter-1',
+      productType: 'conversation_provider' as const,
+      productId: 'provider-deleted-long-ago',
+      productName: 'Legacy SMS',
+      customPriceType: 'fixed' as const,
+      usageUnit: 'message',
+      direction: 'outbound' as const,
+      tiers: [
+        { id: 'tier-1', name: 'Messages', minVolume: 0, maxVolume: null, pricePerUnit: 0.01, executionLimitPerCycle: 0 }
+      ]
+    }
+    workspace.usage.meters.push(meter)
+    workspace.state.usageBaseline.meters.push(structuredClone(meter))
+    expect(await validateLocalBillingIntent(workspace)).toEqual([])
+
+    const { id: _meterId, ...newMeter } = { ...meter, productId: 'provider-2' }
+    workspace.usage.meters.push({ ...newMeter, tiers: [{ ...meter.tiers[0], id: undefined }] })
+    expect(await validateLocalBillingIntent(workspace)).toContain(
+      'New conversation provider meters require synchronized provider state; run `ghl app conversation-providers pull` first.'
+    )
+  })
+
   it('accepts unchanged legacy portal plans but applies current rules to local edits', async () => {
     const workspace = await billingWorkspace()
 

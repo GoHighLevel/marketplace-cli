@@ -21,6 +21,7 @@ function fakeClient(overrides: Partial<Record<keyof ApiClient, unknown>> = {}): 
     listVersions: async () => [{ _id: 'version-1', version: '1.0.0', status: 'draft' }],
     listWorkflowActionSummaries: async () => [],
     listWorkflowTriggerSummaries: async () => [],
+    listConversationProviders: async () => [],
     preSubmitValidation: vi.fn(async () => ({ success: true, mandatoryFields: { logo: false } })),
     analyzeVersion: vi.fn(async () => ({ suggestedVersion: '1.1.0', latestLiveVersion: '1.0.0' })),
     ...overrides
@@ -29,7 +30,7 @@ function fakeClient(overrides: Partial<Record<keyof ApiClient, unknown>> = {}): 
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-overview-'))
-  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', configDir: dir }
+  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', conversationsUrl: '', configDir: dir }
 })
 
 afterEach(async () => {
@@ -82,11 +83,15 @@ describe('loadAppOverview', () => {
     const client = fakeClient({
       listWorkflowActionSummaries: async () => {
         throw new Error('registry down')
+      },
+      listConversationProviders: async () => {
+        throw new Error('providers down')
       }
     })
     await expect(loadAppOverview(client, config, { appId: 'app-1' })).resolves.toMatchObject({
       actions: { error: 'registry down' },
-      triggers: { value: [] }
+      triggers: { value: [] },
+      providers: { error: 'providers down' }
     })
   })
 

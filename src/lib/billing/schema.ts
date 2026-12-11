@@ -23,6 +23,8 @@ export interface BillingUsageValidationOptions {
   triggerKeys?: Set<string>
   registeredActionKeys?: Set<string>
   registeredTriggerKeys?: Set<string>
+  providerIds?: Set<string>
+  registeredProviderIds?: Set<string>
   mutationRequested?: boolean
   contextual?: boolean
 }
@@ -296,6 +298,25 @@ function validateMeter(value: unknown, index: number, options: BillingUsageValid
       errors.push(`${path}.direction is required and must be "inbound" or "outbound" for a conversation provider.`)
     }
     if (value.usageUnit !== 'message') errors.push(`${path}.usageUnit must be "message" for a conversation provider.`)
+    /* Only a new meter is checked against the providers: the portal keeps a
+       meter when its provider is deleted, and an existing meter's productId
+       cannot change, so checking it would only block unrelated pushes. */
+    const newMeter = value.id === undefined
+    if (
+      newMeter &&
+      options.providerIds &&
+      typeof value.productId === 'string' &&
+      !options.providerIds.has(value.productId)
+    ) {
+      errors.push(`${path}.productId must be the id of a conversation provider in src/modules/conversations-providers.`)
+    } else if (
+      newMeter &&
+      options.registeredProviderIds &&
+      typeof value.productId === 'string' &&
+      !options.registeredProviderIds.has(value.productId)
+    ) {
+      errors.push(`${path}.productId must reference a pushed conversation provider; push the provider first.`)
+    }
   } else if (value.direction !== undefined) {
     errors.push(`${path}.direction is only supported for conversation providers.`)
   }

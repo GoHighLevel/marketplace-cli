@@ -1,5 +1,8 @@
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+
 import type { ApiClient } from '../api/client.js'
-import type { AppVersion, VersionListItem } from '../api/types.js'
+import type { AppVersion, ConversationProvider, VersionListItem } from '../api/types.js'
 import { type BillingSnapshot, fetchBillingSnapshot } from '../billing/service.js'
 import {
   assertBillingWorkspaceWritable,
@@ -8,6 +11,19 @@ import {
 } from '../billing/workspace.js'
 import type { CliConfig } from '../config/environment.js'
 import { getSelectedApp, type SelectedApp } from '../config/selection-store.js'
+import {
+  buildConversationProvidersManifest,
+  type ConversationProvidersManifest,
+  preferredProviderKeys
+} from '../conversations-providers/manifest.js'
+import { planConversationProvidersSync } from '../conversations-providers/sync.js'
+import {
+  assertConversationProvidersWorkspaceWritable,
+  type ConversationProvidersWorkspace,
+  loadConversationProvidersWorkspaceIfPresent,
+  writeConversationProvidersWorkspace
+} from '../conversations-providers/workspace.js'
+import { errorMessage } from '../shared/errors.js'
 import type { WorkflowActionsManifest } from '../workflows/actions/manifest.js'
 import { validateWorkflowActionsManifest } from '../workflows/actions/schema.js'
 import { fetchWorkflowActionsManifest } from '../workflows/actions/service.js'
@@ -34,7 +50,7 @@ import {
   resolveVersionId
 } from './pull.js'
 import { writeTypesWorkspace } from './types.js'
-import { writeAppWorkspace } from './workspace.js'
+import { APP_MANIFEST_FILENAME, writeAppWorkspace } from './workspace.js'
 
 export interface PullSnapshot {
   selected: SelectedApp
@@ -43,6 +59,7 @@ export interface PullSnapshot {
   workflowActions: WorkflowActionsManifest
   workflowTriggers: WorkflowTriggersManifest
   billing: BillingSnapshot
+  conversationProviders: ConversationProvider[]
 }
 
 export interface PullSource {
@@ -77,13 +94,48 @@ export async function loadPullSnapshot(
   }
   const versions = await client.listVersions(selected.appId)
   const versionId = resolveVersionId(versions, source.version, selected.versionId)
-  const [version, workflowActions, workflowTriggers, billing] = await Promise.all([
+  const [version, workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
     loadAppVersionForExport(client, selected.appId, versionId),
     fetchWorkflowActionsManifest(client, selected.appId),
     fetchWorkflowTriggersManifest(client, selected.appId),
-    fetchBillingSnapshot(client, selected.appId)
+    fetchBillingSnapshot(client, selected.appId),
+    client.listConversationProviders(selected.appId)
   ])
-  return { selected, version, versions, workflowActions, workflowTriggers, billing }
+  return { selected, version, versions, workflowActions, workflowTriggers, billing, conversationProviders }
+}
+
+// The portal's providers under the filenames the workspace already uses.
+function pulledConversationProviders(
+  snapshot: PullSnapshot,
+  existing: ConversationProvidersWorkspace | undefined
+): ConversationProvidersManifest {
+  return buildConversationProvidersManifest(
+    snapshot.selected.appId,
+    snapshot.conversationProviders,
+    preferredProviderKeys(existing?.manifest, existing?.state.baseline)
+  )
+}
+
+/* A pull into a workspace that already has provider files, whether it is a
+   refresh or an explicit destination, keeps unpushed provider edits unless
+   forced: providers apply to installed sub-accounts as soon as they are
+   pushed, so losing an edit silently is worse than stopping. Only the
+   destination itself counts, never a parent workspace. */
+async function existingConversationProviders(
+  directory: string,
+  force: boolean
+): Promise<ConversationProvidersWorkspace | undefined> {
+  const manifestStat = await fs.lstat(path.join(directory, APP_MANIFEST_FILENAME)).catch(() => undefined)
+  if (!manifestStat) return undefined
+  try {
+    return await loadConversationProvidersWorkspaceIfPresent(directory)
+  } catch (error) {
+    if (force) return undefined
+    throw new Error(
+      `${errorMessage(error, 'The local conversation provider files could not be read.')}\n` +
+        'Fix them first, or pass --force to replace them with the portal state.'
+    )
+  }
 }
 
 /* Refuses a pull that would overwrite local or conflicting workflow-action
@@ -119,11 +171,24 @@ export async function preparePullDestination(
       )
     }
   }
+  const existingProviders = await existingConversationProviders(directory, options.force)
+  const providers = pulledConversationProviders(snapshot, existingProviders)
+  if (existingProviders && !options.force) {
+    const { baseline } = existingProviders.state
+    const pending = planConversationProvidersSync(baseline, existingProviders.manifest, providers).localChanges
+    if (pending.length > 0) {
+      throw new Error(
+        `App pull would overwrite local conversation provider changes:\n- ${pending.join('\n- ')}\n` +
+          'Push them first, or pass --force to replace local sources with the portal state.'
+      )
+    }
+  }
   if (options.refresh) {
     await Promise.all([
       assertWorkflowActionsWorkspaceWritable(directory, snapshot.workflowActions),
       assertWorkflowTriggersWorkspaceWritable(directory, snapshot.workflowTriggers),
-      assertBillingWorkspaceWritable(directory, snapshot.billing.subscriptions, snapshot.billing.usage)
+      assertBillingWorkspaceWritable(directory, snapshot.billing.subscriptions, snapshot.billing.usage),
+      assertConversationProvidersWorkspaceWritable(directory, providers)
     ])
   }
   return existingActions
@@ -155,11 +220,19 @@ export async function writePulledWorkspace(
     { includeJsonSchema }
   )
   await synchronizeUsageBillingSummary(directory, billing.usage.meters.length > 0, { includeJsonSchema })
+  /* Only the existing filenames are read here; unreadable files were already
+     refused by preparePullDestination unless the pull is forced. */
+  const existingProviders = await loadConversationProvidersWorkspaceIfPresent(directory).catch(() => undefined)
+  const providers = pulledConversationProviders(snapshot, existingProviders)
+  const providerFiles = await writeConversationProvidersWorkspace(directory, providers, providers, {
+    includeJsonSchema
+  })
   const files = buildPullFilesOutput({
     app: appFiles,
     ...(workflowActions.actions.length > 0 ? { actions: actionFiles } : {}),
     ...(workflowTriggers.triggers.length > 0 ? { triggers: triggerFiles } : {}),
-    ...(billing.subscriptions.plans.length > 0 || billing.usage.meters.length > 0 ? { billing: billingFiles } : {})
+    ...(billing.subscriptions.plans.length > 0 || billing.usage.meters.length > 0 ? { billing: billingFiles } : {}),
+    ...(providers.providers.length > 0 ? { conversationProviders: providerFiles } : {})
   })
   return includeTypeDeclarations ? { ...files, ...(await writeTypesWorkspace(directory)) } : files
 }

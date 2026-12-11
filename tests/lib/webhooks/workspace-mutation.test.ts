@@ -24,6 +24,7 @@ const CONFIG: CliConfig = {
   apiUrl: 'https://api.example.com',
   oauthUrl: 'https://oauth.example.com',
   workflowsUrl: 'https://workflows.example.com',
+  conversationsUrl: 'https://conversations.example.com',
   configDir: '/tmp/ghl-cli-webhook-mutation-config'
 }
 

@@ -20,7 +20,7 @@ function context(configDir: string, newVersionId?: string): AppContext {
   } as unknown as ApiClient
   return {
     client,
-    config: { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', configDir },
+    config: { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', conversationsUrl: '', configDir },
     selected: { appId: 'app-1', versionId: 'version-1' },
     version: completeAppVersion()
   }

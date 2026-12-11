@@ -35,7 +35,7 @@ function target(
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-cli-release-'))
-  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', configDir: dir }
+  config = { portalUrl: '', apiUrl: '', oauthUrl: '', workflowsUrl: '', conversationsUrl: '', configDir: dir }
 })
 
 afterEach(async () => {

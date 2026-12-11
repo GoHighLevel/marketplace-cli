@@ -19,6 +19,7 @@ const MARKETPLACE_CONFIG = {
   apiUrl: 'https://api.test',
   oauthUrl: 'https://oauth.test',
   workflowsUrl: 'https://workflows.test',
+  conversationsUrl: 'https://conversations.test',
   configDir: '/nonexistent-config-dir'
 }
 const toolset: Toolset = { name: 'sample', instructions: ['Call sample first.', 'Then call sample again.'], tools: [] }

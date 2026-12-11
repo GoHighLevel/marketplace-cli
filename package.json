@@ -1,6 +1,6 @@
 {
   "name": "@gohighlevel/marketplace-cli",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Command-line interface for the GoHighLevel marketplace developer portal — build, configure, and publish marketplace apps from the terminal",
   "keywords": [
     "gohighlevel",
@@ -84,6 +84,9 @@
       },
       "app:triggers": {
         "description": "JSON-first workflow triggers, trigger versions, validation, and synchronization"
+      },
+      "app:conversation-providers": {
+        "description": "JSON-first conversation providers (custom SMS, email, and call delivery), validation, and synchronization"
       },
       "app:pricing": {
         "description": "Billing model (free, paid, freemium) and pricing plans"

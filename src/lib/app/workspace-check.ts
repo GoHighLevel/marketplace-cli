@@ -6,6 +6,19 @@ import { loadBillingSyncContext, validateLocalBillingIntent } from '../billing/c
 import { billingSubscriptionOperationLabel, billingUsageOperationLabel } from '../billing/service.js'
 import { planBillingSubscriptionSync, planBillingUsageSync } from '../billing/sync.js'
 import { type BillingWorkspace, loadBillingWorkspaceIfPresent } from '../billing/workspace.js'
+import {
+  loadConversationProvidersSyncContext,
+  validateLocalConversationProviders
+} from '../conversations-providers/command-context.js'
+import {
+  conversationProviderChangeDetails,
+  describeConversationProviderOperation,
+  planConversationProvidersSync
+} from '../conversations-providers/sync.js'
+import {
+  type ConversationProvidersWorkspace,
+  loadConversationProvidersWorkspaceIfPresent
+} from '../conversations-providers/workspace.js'
 import { errorMessage } from '../shared/errors.js'
 import { WORKFLOW_ACTIONS_RESOURCE } from '../workflows/actions/resource.js'
 import { describeSecretUse, workflowSecretsToNewTargets } from '../workflows/shared/nested-headers.js'
@@ -34,7 +47,7 @@ import {
 } from './sync.js'
 import { loadRemoteAppSyncContext } from './sync-context.js'
 
-export type WorkspaceModuleName = 'actions' | 'triggers' | 'billing' | 'app'
+export type WorkspaceModuleName = 'actions' | 'triggers' | 'conversationProviders' | 'billing' | 'app'
 
 export interface ModuleCheck {
   name: WorkspaceModuleName
@@ -277,13 +290,46 @@ async function checkWorkflowModule<
   })
 }
 
+async function checkConversationProviders(
+  directory: string,
+  client: ApiClient | undefined
+): Promise<ModuleCheck | undefined> {
+  let workspace: ConversationProvidersWorkspace | undefined
+  try {
+    workspace = await loadConversationProvidersWorkspaceIfPresent(directory)
+  } catch (error) {
+    return unreadableCheck('conversationProviders', error)
+  }
+  if (!workspace) return undefined
+  const { baseline } = workspace.state
+  const state = {
+    errors: validateLocalConversationProviders(workspace),
+    localChanges: planConversationProvidersSync(baseline, workspace.manifest, baseline).localChanges
+  }
+  const files = [...workspace.providerFiles, workspace.stateFile]
+  const local = emptyCheck('conversationProviders', await withDigest(state, files), workspace.manifest.providers.length)
+  return compared(local, client, async signedIn => {
+    const { plan } = await loadConversationProvidersSyncContext(directory, signedIn)
+    const details = plan.operations.map(describeConversationProviderOperation)
+    return {
+      errors: plan.errors,
+      localChanges: plan.localChanges,
+      portalChanges: plan.remoteChanges,
+      conflicts: plan.conflicts,
+      operations: details.map(detail => detail.operation),
+      changeDetails: details.flatMap(conversationProviderChangeDetails)
+    }
+  })
+}
+
 const BILLING_BLOCKED =
-  'Not validated: billing reads the workflow action and trigger files, which must load first (see their errors).'
+  'Not validated: billing reads the workflow action, trigger, and conversation provider files, which must load first (see their errors).'
 
 async function workflowFilesLoad(directory: string): Promise<boolean> {
   return Promise.all([
     loadWorkflowActionsWorkspaceIfPresent(directory),
-    loadWorkflowTriggersWorkspaceIfPresent(directory)
+    loadWorkflowTriggersWorkspaceIfPresent(directory),
+    loadConversationProvidersWorkspaceIfPresent(directory)
   ]).then(
     () => true,
     () => false
@@ -378,6 +424,7 @@ export async function checkWorkspace(
       directory,
       signedIn
     ),
+    checkConversationProviders(directory, signedIn),
     checkBilling(directory, signedIn),
     checkApp(directory, signedIn)
   ])

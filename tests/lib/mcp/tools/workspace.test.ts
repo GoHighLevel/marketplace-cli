@@ -24,7 +24,12 @@ async function withOnlyTheApp(): Promise<void> {
   for (const module of [path.join('src', 'modules'), path.join('src', 'billing')]) {
     await fs.rm(path.join(directory, module), { recursive: true, force: true })
   }
-  for (const state of ['workflow-actions-state.json', 'workflow-triggers-state.json', 'billing-state.json']) {
+  for (const state of [
+    'workflow-actions-state.json',
+    'workflow-triggers-state.json',
+    'conversations-providers-state.json',
+    'billing-state.json'
+  ]) {
     await fs.rm(path.join(directory, '.ghl', state), { force: true })
   }
 }
@@ -51,6 +56,7 @@ describe('check-workspace', () => {
         `Workspace ${directory} (appId app-1, versionId version-1), local files only.`,
         'Workflow actions (0): valid; no local changes.',
         'Workflow triggers (0): valid; no local changes.',
+        'Conversation providers (0): valid; no local changes.',
         'Billing plans and meters (0): valid; no local changes.',
         'App (ghl-app.json, webhooks): valid; local changes: basicInfo.tagline.',
         'Next: compare with the portal (check-workspace with remote: true, logged in) to get a push plan.'
