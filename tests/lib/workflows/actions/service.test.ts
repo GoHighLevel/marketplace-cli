@@ -308,7 +308,7 @@ describe('workflow action service orchestration', () => {
                 executionConfig: {
                   type: 'API',
                   url: 'https://example.com/action',
-                  headers: { Authorization: '${env:MISSING_TOKEN}' }
+                  headers: { Authorization: '${env:GHL_MISSING_TOKEN}' }
                 }
               }
             ]
@@ -426,7 +426,7 @@ describe('workflow action service orchestration', () => {
               type: 'API',
               method: 'POST',
               url: 'https://example.com/action',
-              headers: { Authorization: '${env:ACTION_TOKEN}' }
+              headers: { Authorization: '${env:GHL_ACTION_TOKEN}' }
             }
           },
           updateSummary: false

@@ -17,7 +17,7 @@ import { isDeveloperTeamId } from '../../shared/validation.js'
 import { required } from '../inputs.js'
 import { portalClient, whenLoggedIn } from '../portal.js'
 import { oneLine } from '../text.js'
-import { defineTool, textResult, type Toolset } from '../tool.js'
+import { defineTool, requireConfirmation, textResult, type ToolContext, type Toolset } from '../tool.js'
 
 export interface AccountToolsetOptions {
   openUrl?: (url: string) => Promise<unknown>
@@ -203,7 +203,8 @@ function sandboxSummary(account: SandboxAccount, apps: readonly string[]): strin
 
 async function manageSandbox(
   config: CliConfig,
-  request: { action: 'list' | 'create' | 'delete'; name?: string; sandboxId?: string }
+  request: { action: 'list' | 'create' | 'delete'; name?: string; sandboxId?: string },
+  confirm: ToolContext['confirm']
 ): Promise<string> {
   const name = request.action === 'create' ? required(request.name, 'create needs a sandbox name.') : undefined
   const sandboxId =
@@ -220,6 +221,11 @@ async function manageSandbox(
   }
   const account = findSandbox(accounts, sandboxId)
   if (!account) throw new CodedError('NOT_FOUND', `No sandbox with id "${sandboxId}"; manage-sandbox list shows them.`)
+  await requireConfirmation(
+    confirm,
+    `Delete sandbox agency ${oneLine(account.name ?? sandboxId, 100)} (company id ${oneLine(account.companyId ?? account._id, 128)}) and all of its data?`,
+    { outcome: 'the sandbox was not deleted', alternative: 'run `ghl sandbox delete`' }
+  )
   const ledgerUpdated = await deleteSandboxAndSecret(client, config.configDir, account)
   return `Deleted sandbox agency ${oneLine(account.name ?? sandboxId, 100)} and its data.${ledgerUpdated ? '' : ' The local secrets ledger could not be updated.'}`
 }
@@ -274,7 +280,7 @@ export function accountToolset(config: CliConfig, options: AccountToolsetOptions
           'Lists the sandbox agencies used to install and test apps, creates one (its password goes to the local secrets ledger, never to this conversation), or deletes one with its data.',
         input: sandboxInput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-        run: async request => textResult(await manageSandbox(config, request))
+        run: async (request, { confirm }) => textResult(await manageSandbox(config, request, confirm))
       }),
       defineTool({
         name: 'login',

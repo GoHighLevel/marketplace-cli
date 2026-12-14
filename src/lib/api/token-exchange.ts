@@ -1,3 +1,4 @@
+import { secureRequestInit } from './request-defaults.js'
 import { isRecord, readApiResponse } from './response.js'
 import { CLI_VERSION_HEADERS } from './version-header.js'
 import { normalizeExpiresAt } from '../auth/session.js'
@@ -37,7 +38,8 @@ export async function exchangeCodeForTokens(apiUrl: string, code: string, verifi
     res = await fetch(endpoint, {
       method: 'POST',
       headers: { ...CLI_VERSION_HEADERS, 'content-type': 'application/json', developer_version: 'ghl-cli' },
-      body: JSON.stringify({ code, verifier })
+      body: JSON.stringify({ code, verifier }),
+      ...secureRequestInit()
     })
   } catch {
     throw new Error(`Cannot reach ${new URL(endpoint).origin} to complete login.`)

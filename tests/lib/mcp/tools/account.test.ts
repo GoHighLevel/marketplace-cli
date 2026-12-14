@@ -8,7 +8,7 @@ import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { getSelectedApp, saveSelectedApp } from '../../../../src/lib/config/selection-store.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { accountToolset } from '../../../../src/lib/mcp/tools/account.js'
-import { connectClient, textOf } from '../../../helpers/mcp-client.js'
+import { type ConfirmingUser, connectClient, textOf } from '../../../helpers/mcp-client.js'
 import { API, approveInBrowser, portalConfig, routePortal, signIn } from '../../../helpers/portal.js'
 
 const TEAMS = [
@@ -31,9 +31,10 @@ let config: CliConfig
 let client: Client
 let openUrl: ReturnType<typeof vi.fn>
 
-async function connect(approvalWaitMs = 2_000): Promise<Client> {
+async function connect(approvalWaitMs = 2_000, user?: ConfirmingUser): Promise<Client> {
   return connectClient(
-    createMcpServer({ version: '1.0.0', toolsets: [accountToolset(config, { openUrl, approvalWaitMs })] })
+    createMcpServer({ version: '1.0.0', toolsets: [accountToolset(config, { openUrl, approvalWaitMs })] }),
+    user
   )
 }
 
@@ -187,7 +188,10 @@ describe('login', () => {
   it('reports a login the user denied', async () => {
     openUrl.mockImplementation(async (url: string) => {
       const authorize = new URL(url)
-      await fetchCallback(`http://127.0.0.1:${authorize.searchParams.get('port')}/callback?error=access_denied`)
+      const state = authorize.searchParams.get('state') ?? ''
+      await fetchCallback(
+        `http://127.0.0.1:${authorize.searchParams.get('port')}/callback?error=access_denied&state=${state}`
+      )
     })
     const result = await client.callTool({ name: 'login', arguments: { force: true } })
     expect(result.isError).toBe(true)
@@ -204,16 +208,17 @@ describe('manage-sandbox', () => {
   const ACCOUNT = { _id: 'sandbox-1', name: 'Test agency', companyId: 'company-1', expiryDate: '2026-11-01T00:00:00Z' }
   const sandbox = (args: Record<string, unknown>) => client.callTool({ name: 'manage-sandbox', arguments: args })
 
-  it('lists, creates with a ledgered password, and deletes sandbox agencies', async () => {
+  it('lists, creates with a ledgered password, and deletes sandbox agencies once the user agrees', async () => {
     await signIn(config)
-    vi.stubGlobal(
-      'fetch',
-      routePortal({
-        [`GET ${API}/sandbox`]: { accounts: [ACCOUNT], apps: { 'company-1': ['Acme CRM'] } },
-        [`POST ${API}/sandbox`]: ACCOUNT,
-        [`DELETE ${API}/sandbox/sandbox-1`]: {}
-      })
-    )
+    const fetch = routePortal({
+      [`GET ${API}/sandbox`]: { accounts: [ACCOUNT], apps: { 'company-1': ['Acme CRM'] } },
+      [`POST ${API}/sandbox`]: ACCOUNT,
+      [`DELETE ${API}/sandbox/sandbox-1`]: {}
+    })
+    vi.stubGlobal('fetch', fetch)
+    const user: ConfirmingUser = { answer: 'accept', questions: [] }
+    await client.close()
+    client = await connect(2_000, user)
 
     expect(textOf(await sandbox({ action: 'list' }))).toBe(
       '- Test agency (company id company-1, expires 2026-11-01, apps: Acme CRM)'
@@ -226,7 +231,22 @@ describe('manage-sandbox', () => {
     expect(textOf(await sandbox({ action: 'delete', sandboxId: 'company-1' }))).toBe(
       'Deleted sandbox agency Test agency and its data.'
     )
+    expect(user.questions).toEqual(['Delete sandbox agency Test agency (company id company-1) and all of its data?'])
     expect(await listSecrets(config.configDir, 'default')).toEqual([])
     expect(textOf(await sandbox({ action: 'delete' }))).toBe('INVALID_INPUT: delete needs the sandboxId from list.')
+  })
+
+  it('never deletes a sandbox without the user answering', async () => {
+    await signIn(config)
+    const fetch = routePortal({
+      [`GET ${API}/sandbox`]: { accounts: [ACCOUNT], apps: {} },
+      [`DELETE ${API}/sandbox/sandbox-1`]: {}
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    expect(textOf(await sandbox({ action: 'delete', sandboxId: 'company-1' }))).toBe(
+      "CONFIRMATION_REQUIRED: This needs the user's direct approval, which this client cannot ask for, so the sandbox was not deleted. The user can run `ghl sandbox delete` instead."
+    )
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   })
 })

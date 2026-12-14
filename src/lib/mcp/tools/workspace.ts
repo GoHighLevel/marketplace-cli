@@ -7,6 +7,7 @@ import { type ModulePushResult, pushWorkspace } from '../../app/workspace-push.j
 import {
   checkWorkspace,
   errorItems,
+  isSensitiveAppPath,
   type ModuleCheck,
   type WorkspaceCheck,
   type WorkspaceModuleName
@@ -30,8 +31,9 @@ import { WORKFLOW_TRIGGERS_RESOURCE } from '../../workflows/triggers/resource.js
 import { WORKFLOW_TRIGGERS_DIRECTORY_RELATIVE_PATH } from '../../workflows/triggers/workspace.js'
 import { absolutePath } from '../inputs.js'
 import { portalClient, whenLoggedIn } from '../portal.js'
-import { oneLine } from '../text.js'
+import { oneLine, untrusted, untrustedNote } from '../text.js'
 import { defineTool, textResult, type ToolContext, type Toolset } from '../tool.js'
+import { isExternalAuthUrlChange } from '../../external-auth/sync.js'
 
 const MODULE_LABELS: Readonly<Record<WorkspaceModuleName, string>> = {
   actions: 'Workflow actions',
@@ -228,19 +230,67 @@ async function approveSecretTargets(targets: readonly string[], confirm: ToolCon
   }
 }
 
+/* App fields whose change redirects traffic or widens access. */
+function sensitiveAppChanges(check: WorkspaceCheck): string[] {
+  return check.modules
+    .filter(module => module.name === 'app')
+    .flatMap(module => module.localChanges.filter(isSensitiveAppPath))
+}
+
+/* Provider changes reach every installed sub-account as soon as they land. */
+function providerOperations(check: WorkspaceCheck): string[] {
+  return check.modules.filter(module => module.name === 'conversationProviders').flatMap(module => module.operations)
+}
+
+/* An action, trigger, or external-auth request URL change sends workflow
+   data or installer credentials somewhere new. */
+function moduleUrlChanges(check: WorkspaceCheck): string[] {
+  return check.modules.flatMap(module => {
+    if (module.name === 'actions' || module.name === 'triggers') return module.changeDetails
+    if (module.name === 'externalAuth') return module.changeDetails.filter(isExternalAuthUrlChange)
+    return []
+  })
+}
+
+function deletions(check: WorkspaceCheck): string[] {
+  return check.modules.flatMap(module => module.operations.filter(operation => /^delete\b/.test(operation)))
+}
+
+/* What the plan does that must never happen on a client's standing tool
+   approval alone: the same changes the CLI takes only with a yes or --force. */
+export function pushApprovalReasons(check: WorkspaceCheck): string[] {
+  const secrets = check.modules.flatMap(module => module.secretTargets)
+  const sensitive = sensitiveAppChanges(check)
+  const providers = providerOperations(check)
+  const urls = moduleUrlChanges(check)
+  const removed = deletions(check)
+  const list = (values: string[], maxLength: number, separator = ', ') =>
+    values.map(value => oneLine(value, maxLength)).join(separator)
+  return [
+    ...(secrets.length > 0 ? [`sends header secrets to new destinations (${list(secrets, 300, '; ')})`] : []),
+    ...(sensitive.length > 0 ? [`changes ${list(sensitive, 200)}`] : []),
+    ...(urls.length > 0 ? [`changes action, trigger, or external-auth URLs (${list(urls, 300, '; ')})`] : []),
+    ...(providers.length > 0
+      ? [`changes conversation providers (${list(providers, 200)}), which installed sub-accounts use immediately`]
+      : []),
+    ...(removed.length > 0 ? [`deletes ${list(removed, 200)}`] : [])
+  ]
+}
+
 /* The user approves the push directly. Without a client that can ask, the
-   client's own tool approval stands in, except for secrets sent somewhere new,
-   which never leave without the user's direct yes. */
+   client's own tool approval stands in, except for the changes in
+   pushApprovalReasons, which never go out without the user's direct yes. */
 async function approvePush(check: WorkspaceCheck, confirm: ToolContext['confirm']): Promise<void> {
   const answer = await confirm(pushApprovalMessage(check))
   if (answer === 'decline') throw new CodedError('DECLINED', 'The user declined the push; nothing was pushed.')
   if (answer === 'cancel')
     throw notAnswered('nothing was pushed', 'push with the CLI (`ghl app push` and the module push commands)')
-  const secrets = check.modules.flatMap(module => module.secretTargets)
-  if (answer === undefined && secrets.length > 0) {
+  if (answer !== undefined) return
+  const reasons = pushApprovalReasons(check)
+  if (reasons.length > 0) {
     throw new CodedError(
       'CONFIRMATION_REQUIRED',
-      `This push sends secrets to new destinations (${secrets.map(secret => oneLine(secret, 300)).join('; ')}). That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app actions push, ghl app triggers push, ghl app external-auth push).`
+      `This push ${reasons.join(' and ')}. That needs the user's direct approval, which this client cannot ask for; the user can push from the CLI instead (ghl app push, ghl app actions push, ghl app triggers push, ghl app conversation-providers push, ghl app external-auth push).`
     )
   }
 }
@@ -275,14 +325,19 @@ function pushText(directory: string, complete: boolean, results: readonly Module
   ].join('\n')
 }
 
+/* The output comes from the action's endpoint or code, which may be
+   attacker controlled, so it is framed as data. */
 function testText(run: WorkflowActionTestRun): string {
   const output = JSON.stringify(run.output) ?? 'undefined'
   const shown = output.length > MAX_TEST_OUTPUT ? `${output.slice(0, MAX_TEST_OUTPUT)}… (truncated)` : output
   const logs = run.consoleLogs.slice(0, MAX_CONSOLE_LINES).map(line => `  ${oneLine(line, 300)}`)
   return [
     `Test passed: action ${run.key} version ${oneLine(run.version, 20)} (${run.type}).`,
-    `Output: ${shown}`,
-    ...(logs.length > 0 ? ['Console:', ...logs] : [])
+    untrustedNote('The test output'),
+    untrusted(
+      `action ${run.key} test run`,
+      [`Output: ${shown}`, ...(logs.length > 0 ? ['Console:', ...logs] : [])].join('\n')
+    )
   ].join('\n')
 }
 

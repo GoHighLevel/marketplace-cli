@@ -1,7 +1,7 @@
 import { isRecord, sanitizeTerminalText } from '../api/response.js'
 import { CodedError } from '../shared/errors.js'
 import { valuesEqual } from '../shared/three-way-diff.js'
-import { buildExternalAuthManifest, externalAuthCapabilityLocks } from './manifest.js'
+import { buildExternalAuthManifest, EXTERNAL_AUTH_ENV_REFERENCE, externalAuthCapabilityLocks } from './manifest.js'
 import type {
   ExternalAuthApiResponse,
   ExternalAuthCapabilityLocks,
@@ -247,7 +247,7 @@ export function redactExternalAuthTestOutput(value: unknown, secretValues: strin
 }
 
 function canonicalSecretReferences(value: unknown): unknown {
-  if (typeof value === 'string') return /^\$\{env:[A-Z_][A-Z0-9_]*\}$/.test(value) ? '${remote}' : value
+  if (typeof value === 'string') return EXTERNAL_AUTH_ENV_REFERENCE.test(value) ? '${remote}' : value
   if (Array.isArray(value)) return value.map(canonicalSecretReferences)
   if (!isRecord(value)) return value
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, canonicalSecretReferences(entry)]))

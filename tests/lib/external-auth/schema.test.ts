@@ -52,8 +52,8 @@ function oauthManifest(): ExternalAuthManifest {
     capabilities: { hasWhoAmIApi: false, multiAuthEnabled: false },
     oauth2: {
       externalAppName: 'Example',
-      clientId: '${env:PROVIDER_CLIENT_ID}',
-      clientSecret: '${env:PROVIDER_CLIENT_SECRET}',
+      clientId: '${env:GHL_PROVIDER_CLIENT_ID}',
+      clientSecret: '${env:GHL_PROVIDER_CLIENT_SECRET}',
       scopes: 'read write',
       pkceEnabled: false,
       singleRedirectUriEnabled: false,
@@ -188,8 +188,21 @@ describe('external auth schema', () => {
     manifest.requestConfig.body.push({ key: 'password', value: 'literal-password' })
     manifest.requestConfig.urlParams.push({ key: 'region', value: '{{userData.missing}}' })
     const errors = validateExternalAuthManifest(manifest)
-    expect(errors.filter(error => /\$\{env:NAME\}|\$\{remote\}/.test(error))).toHaveLength(3)
+    expect(errors.filter(error => /\$\{env:GHL_NAME\}|\$\{remote\}/.test(error))).toHaveLength(3)
     expect(errors).toContain('config.json references undefined auth field "missing".')
+  })
+
+  it('resolves only GHL_* environment variables, so a file cannot name other secrets', () => {
+    const manifest = basicManifest()
+    manifest.requestConfig.headers[0].value = '${env:AWS_SECRET_ACCESS_KEY}'
+    const errors = validateExternalAuthManifest(manifest)
+    expect(errors).toEqual([
+      expect.stringMatching(
+        /requestConfig\.headers\[0\]\.value may only reference environment variables named GHL_\* \(write \$\{env:GHL_NAME\}\)\.$/
+      )
+    ])
+    manifest.requestConfig.headers[0].value = '${env:GHL_ACME_TOKEN}'
+    expect(validateExternalAuthManifest(manifest)).toEqual([])
   })
 
   it('allows non-secret custom headers but rejects sensitive query strings embedded in URLs', () => {

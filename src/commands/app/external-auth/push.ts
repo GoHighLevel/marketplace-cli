@@ -1,7 +1,9 @@
 import { Flags } from '@oclif/core'
 
-import { GhlCommand } from '../../../lib/shared/command.js'
+import { sanitizeTerminalLines } from '../../../lib/api/response.js'
 import { applyExternalAuthPush, planExternalAuthPush } from '../../../lib/external-auth/push.js'
+import { isExternalAuthUrlChange } from '../../../lib/external-auth/sync.js'
+import { GhlCommand } from '../../../lib/shared/command.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 
 export default class AppExternalAuthPush extends GhlCommand {
@@ -9,7 +11,8 @@ export default class AppExternalAuthPush extends GhlCommand {
 
   static examples = [
     '<%= config.bin %> app external-auth push',
-    '<%= config.bin %> app external-auth push --dry-run --json'
+    '<%= config.bin %> app external-auth push --dry-run --json',
+    '<%= config.bin %> app external-auth push --force'
   ]
 
   static enableJsonFlag = true
@@ -18,12 +21,15 @@ export default class AppExternalAuthPush extends GhlCommand {
     directory: Flags.string({ description: 'App workspace directory (default: current directory)', default: '.' }),
     'dry-run': Flags.boolean({
       description: 'Validate and show changed paths without updating the portal or local state'
+    }),
+    force: Flags.boolean({
+      description: 'Approve request URL changes and secrets sent with the requests without prompting'
     })
   }
 
   protected async execute(): Promise<unknown> {
     const { flags } = await this.parse(AppExternalAuthPush)
-    const { context, changeDetails } = await withSpinner(
+    const { context, changeDetails, secretTargets } = await withSpinner(
       'Validating and planning external-auth push...',
       () => planExternalAuthPush(flags.directory),
       { quiet: this.jsonEnabled() }
@@ -34,11 +40,28 @@ export default class AppExternalAuthPush extends GhlCommand {
       updateRequired: context.plan.updateRequired,
       changedPaths: context.plan.localChanges
     }
+    const lines = [...changeDetails, ...secretTargets].map(line => sanitizeTerminalLines(line, 1_000))
     if (flags['dry-run']) {
-      if (this.jsonEnabled()) return { dryRun: true, ...preview, changes: changeDetails }
+      if (this.jsonEnabled()) return { dryRun: true, ...preview, changes: changeDetails, secretTargets }
       this.log(`Validation passed. API update: ${preview.updateRequired ? 'required' : 'none'}.`)
-      for (const change of changeDetails) this.log(`  ${change}`)
+      for (const line of lines) this.log(`  ${line}`)
       return
+    }
+
+    /* A request URL is where installer credentials and `${env:GHL_*}` values go,
+       so changing one, or sending a secret, needs the user's yes. */
+    if (secretTargets.length > 0 || changeDetails.some(isExternalAuthUrlChange)) {
+      const approved = await this.approve({
+        details: lines,
+        question: 'Push this external-auth configuration to the developer portal?',
+        nonInteractive:
+          'External-auth request URL changes and secrets sent with the requests require --force when running non-interactively:',
+        force: flags.force
+      })
+      if (!approved) {
+        this.log('Cancelled — nothing was changed.')
+        return
+      }
     }
 
     const outcome = await withSpinner('Pushing external authentication...', () => applyExternalAuthPush(context), {

@@ -14,7 +14,7 @@ export interface ExternalAuthSyncPlan {
   updateRequired: boolean
 }
 
-/* A `${env:NAME}` reference the push resolves: where it sits in the file, the
+/* A `${env:GHL_NAME}` reference the push resolves: where it sits in the file, the
    variable, and where the value is sent once the portal stores it. */
 export interface ExternalAuthSecretUse {
   path: string
@@ -97,7 +97,7 @@ function requestUses(request: ExternalAuthRequestConfig | undefined, path: strin
   return uses
 }
 
-/* Every `${env:NAME}` reference in the file and where its value goes: the
+/* Every `${env:GHL_NAME}` reference in the file and where its value goes: the
    portal stores it, then sends it with the request it belongs to. */
 export function externalAuthSecretUses(manifest: ExternalAuthManifest): ExternalAuthSecretUse[] {
   const uses = requestUses(manifest.requestConfig, 'requestConfig')
@@ -116,6 +116,11 @@ export function externalAuthSecretUses(manifest: ExternalAuthManifest): External
     for (const name of OAUTH_REQUESTS) uses.push(...requestUses(oauth[name], `oauth2.${name}`))
   }
   return uses
+}
+
+/* A change detail whose path is a request URL: where installer data and secrets are sent. */
+export function isExternalAuthUrlChange(detail: string): boolean {
+  return /^(?:[^:]*\.)?url: /.test(detail)
 }
 
 export function describeExternalAuthSecretUse(use: ExternalAuthSecretUse): string {

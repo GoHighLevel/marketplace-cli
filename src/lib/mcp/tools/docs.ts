@@ -11,10 +11,12 @@ import {
   MAX_QUERY_LENGTH,
   MAX_SEARCH_RESULTS
 } from '../../docs/service.js'
+import { untrusted, untrustedNote } from '../text.js'
 import { defineTool, textResult, type Toolset } from '../tool.js'
 
 const READ_ONLY_WEB = { readOnlyHint: true, idempotentHint: true, openWorldHint: true } as const
 const PAGE_SEPARATOR = '\n\n---\n\n'
+const DOCS_NOTE = untrustedNote('Documentation text')
 
 const searchInput = {
   query: z
@@ -58,7 +60,7 @@ function searchText(response: DocSearchResponse): string {
       result.excerpt && result.excerpt.toLowerCase() !== result.title.toLowerCase() ? `\n${result.excerpt}` : ''
     return `${index + 1}. ${resultTitle(result)}\n${result.url}${excerpt}`
   })
-  return `${stale}${results.join('\n\n')}`
+  return `${stale}${DOCS_NOTE}\n${untrusted('HighLevel developer docs search', results.join('\n\n'))}`
 }
 
 function pageText(page: DocPage): string {
@@ -69,7 +71,11 @@ function pageText(page: DocPage): string {
       ? ''
       : `\n\n[Showing characters ${page.startIndex}-${page.endIndex} of ${page.totalLength}. To continue, call fetch-doc with pages ["${page.url}"] and startIndex ${page.nextStartIndex}.]`
   const outline = page.outline ? `\n\n[More sections: ${page.outline.map(anchor => `#${anchor}`).join(' ')}]` : ''
-  return `Source: ${page.url}${note}\n\n${page.content}${continuation}${outline}`
+  return `Source: ${page.url}${note}\n\n${untrusted(page.url, page.content)}${continuation}${outline}`
+}
+
+function pagesText(pages: readonly DocPage[]): string {
+  return `${DOCS_NOTE}\n\n${pages.map(pageText).join(PAGE_SEPARATOR)}`
 }
 
 export function docsToolset(docs: DocsService): Toolset {
@@ -99,8 +105,7 @@ export function docsToolset(docs: DocsService): Toolset {
           'Read up to 5 HighLevel docs pages in one call, as Markdown: URLs from search-docs or API endpoints like "POST /contacts/". Endpoints return a compact reference (auth, scopes, parameters, schemas); long guides return the requested #section and list the other sections.',
         input: fetchInput,
         annotations: READ_ONLY_WEB,
-        run: async (request, { signal }) =>
-          textResult((await docs.fetchPages(request, signal)).map(pageText).join(PAGE_SEPARATOR))
+        run: async (request, { signal }) => textResult(pagesText(await docs.fetchPages(request, signal)))
       })
     ]
   }

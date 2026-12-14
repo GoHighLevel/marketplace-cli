@@ -163,9 +163,9 @@ describe('external auth push', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('stops the plan when a ${env:NAME} reference is not set where the push runs', async () => {
+  it('stops the plan when a ${env:GHL_NAME} reference is not set where the push runs', async () => {
     await editJson(configFile, config => {
-      config.requestConfig.headers[0].value = '${env:MISSING_ACME_TOKEN}'
+      config.requestConfig.headers[0].value = '${env:GHL_MISSING_ACME_TOKEN}'
     })
     const { client, update } = portal(REMOTE)
     await expect(planExternalAuthPush(directory, client)).rejects.toThrow(

@@ -246,6 +246,24 @@ describe('billing workspaces', () => {
     await expect(loadBillingWorkspace(directory)).rejects.toThrow(/symbolic link/i)
   })
 
+  it('refuses to write through a symlinked source or state directory', async () => {
+    const directory = await createWorkspace()
+    const target = await fs.mkdtemp(path.join(os.tmpdir(), 'ghl-billing-target-'))
+    directories.push(target)
+    await fs.symlink(target, path.join(directory, 'src'))
+    await expect(writeBillingWorkspace(directory, subscriptions(), usage())).rejects.toThrow(
+      /Source directory .* symbolic link/i
+    )
+    await expect(fs.readdir(target)).resolves.toEqual([])
+
+    await fs.unlink(path.join(directory, 'src'))
+    await fs.symlink(target, path.join(directory, '.ghl'))
+    await expect(writeBillingWorkspace(directory, subscriptions(), usage())).rejects.toThrow(
+      /State directory .* symbolic link/i
+    )
+    await expect(fs.readdir(target)).resolves.toEqual([])
+  })
+
   it('updates only the derived usage summary in app JSON and its conflict baseline', async () => {
     const directory = await createWorkspace()
     const appFile = path.join(directory, 'ghl-app.json')
