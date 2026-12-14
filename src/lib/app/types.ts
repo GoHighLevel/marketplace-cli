@@ -35,7 +35,8 @@ const ROOT_TYPE_NAMES: Readonly<Record<JsonSchemaName, string>> = {
   'workflow-trigger': 'GhlWorkflowTriggerManifest',
   'conversation-provider': 'GhlConversationProviderManifest',
   subscription: 'GhlSubscriptionManifest',
-  'usage-based': 'GhlUsageBasedManifest'
+  'usage-based': 'GhlUsageBasedManifest',
+  'external-auth': 'GhlExternalAuthManifest'
 }
 
 const DEFINITION_PREFIXES: Readonly<Record<JsonSchemaName, string>> = {
@@ -45,7 +46,8 @@ const DEFINITION_PREFIXES: Readonly<Record<JsonSchemaName, string>> = {
   'workflow-trigger': 'GhlWorkflowTrigger',
   'conversation-provider': 'GhlConversationProvider',
   subscription: 'GhlSubscription',
-  'usage-based': 'GhlUsage'
+  'usage-based': 'GhlUsage',
+  'external-auth': 'GhlExternalAuth'
 }
 
 const DEFINITION_STEM_PREFIXES: Readonly<Partial<Record<JsonSchemaName, string>>> = {

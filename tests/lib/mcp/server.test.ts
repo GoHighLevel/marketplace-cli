@@ -58,6 +58,7 @@ describe('MCP server', () => {
       ['test-workflow-action', false],
       ['push-workspace', false],
       ['scaffold-workflow-module', false],
+      ['test-external-auth', false],
       ['release-app', false],
       ['release-workflow-module', false],
       ['update-media', false],

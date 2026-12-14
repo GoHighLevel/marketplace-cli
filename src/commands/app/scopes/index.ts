@@ -44,14 +44,17 @@ export default class AppScopes extends GhlCommand {
       return
     }
     const scopes = context.version.allowedScopes ?? []
+    const optionalScopes = context.version.optionalScopes ?? []
 
-    if (this.jsonEnabled()) return { scopes }
+    if (this.jsonEnabled()) return { scopes, optionalScopes }
 
-    if (scopes.length === 0) {
+    if (scopes.length + optionalScopes.length === 0) {
       this.log('No scopes selected. Add some with `ghl app scopes add <scope...>`.')
       return
     }
-    this.log(`${scopes.length} scope(s):`)
+    this.log(`${scopes.length} required scope(s):`)
     for (const scope of scopes) this.log(`  ${scope}`)
+    this.log(`${optionalScopes.length} optional scope(s):`)
+    for (const scope of optionalScopes) this.log(`  ${scope}`)
   }
 }

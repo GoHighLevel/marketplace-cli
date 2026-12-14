@@ -37,7 +37,7 @@ describe('resolveCliDocUrl', () => {
     expect(() => resolveCliDocUrl('ghl-cli:nope')).toThrow(
       expect.objectContaining({
         code: 'DOC_NOT_FOUND',
-        message: expect.stringMatching(/Available: app, .*schema\/usage-based\.$/)
+        message: expect.stringMatching(/Available: app, .*schema\/external-auth\.$/)
       })
     )
   })

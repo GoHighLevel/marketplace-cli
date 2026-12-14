@@ -5,8 +5,8 @@ import { createAppSyncPlan } from '../../../src/lib/app/sync.js'
 import { type WorkspaceState } from '../../../src/lib/app/workspace.js'
 import { cloneAppFiles, completeAppFiles, completeAppVersion } from '../../helpers/app-files.js'
 
-function stateFor() {
-  const baseline = completeAppFiles()
+function stateFor(overrides?: Parameters<typeof completeAppFiles>[0]) {
+  const baseline = completeAppFiles(overrides)
   return {
     baseline,
     state: {
@@ -37,6 +37,23 @@ function expectOnlyCalled(client: Record<string, ReturnType<typeof vi.fn>>, name
 }
 
 describe('executeAppSyncPlan', () => {
+  it('saves both lists and preserves subscriptions when scopes become optional', async () => {
+    const { baseline, state } = stateFor({ allowedScopes: ['contacts.readonly', 'workflows.readonly'] })
+    const local = cloneAppFiles(baseline)
+    local.app.oauth.optionalScopes = ['contacts.readonly']
+    local.app.oauth.allowedScopes = ['workflows.readonly']
+    const client = mockClient()
+    await executeAppSyncPlan(client, completeAppVersion(), createAppSyncPlan(local, state, baseline))
+    expect(client.updateAuthSettings).toHaveBeenCalledWith(
+      'app-1',
+      'version-1',
+      expect.objectContaining({
+        scopes: ['workflows.readonly'],
+        optionalScopes: ['contacts.readonly'],
+        subscribedEvents: baseline.webhooks.subscribedEvents
+      })
+    )
+  })
   it('uses one auth API call for a webhook-only change', async () => {
     const { baseline, state } = stateFor()
     const local = cloneAppFiles(baseline)
@@ -51,6 +68,7 @@ describe('executeAppSyncPlan', () => {
     expect(client.updateAuthSettings).toHaveBeenCalledWith('app-1', 'version-1', {
       bypassDraft: false,
       scopes: ['contacts.readonly'],
+      optionalScopes: [],
       redirectUris: ['https://acme.example.com/oauth/callback'],
       webhookUrl: 'https://api.acme.example.com/webhooks',
       subscribedEvents: [

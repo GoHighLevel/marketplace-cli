@@ -5,6 +5,8 @@ import { writeBillingWorkspace } from '../billing/workspace.js'
 import type { CliConfig } from '../config/environment.js'
 import { emptyConversationProvidersManifest } from '../conversations-providers/manifest.js'
 import { writeConversationProvidersWorkspace } from '../conversations-providers/workspace.js'
+import { buildExternalAuthManifest } from '../external-auth/manifest.js'
+import { writeExternalAuthWorkspace } from '../external-auth/workspace.js'
 import type { SelectedApp } from '../config/selection-store.js'
 import { errorMessage } from '../shared/errors.js'
 import { createEmptyWorkflowActionsManifest } from '../workflows/actions/manifest.js'
@@ -15,8 +17,9 @@ import { persistSelection, toSelectedApp } from './context.js'
 import { loadAppVersionForExport } from './pull.js'
 import { type AppWorkspaceResult, writeAppWorkspace } from './workspace.js'
 
-/* A new app's workspace: the app files plus empty workflow, billing, and
-   conversation provider modules, so every later command finds its baseline. */
+/* A new app's workspace: the app files plus empty workflow, billing,
+   conversation provider, and external-auth modules, so every later command
+   finds its baseline. */
 export async function initializeAppWorkspace(directory: string, version: AppVersion): Promise<AppWorkspaceResult> {
   const appId = version.appId ?? version._id
   const appFiles = await writeAppWorkspace({ directory, version })
@@ -24,6 +27,7 @@ export async function initializeAppWorkspace(directory: string, version: AppVers
   await writeWorkflowTriggersWorkspace(directory, createEmptyWorkflowTriggersManifest(appId))
   await writeBillingWorkspace(directory, emptyBillingSubscriptionManifest(appId), emptyBillingUsageManifest(appId))
   await writeConversationProvidersWorkspace(directory, emptyConversationProvidersManifest(appId))
+  await writeExternalAuthWorkspace(directory, buildExternalAuthManifest(appId, version._id, { hasExternalAuth: false }))
   return appFiles
 }
 

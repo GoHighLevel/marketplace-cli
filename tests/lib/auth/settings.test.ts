@@ -8,7 +8,8 @@ import {
   requireAuthPrereqs,
   scopeCatalogEntries,
   scopeNamesFromCatalog,
-  scopeReferences
+  scopeReferences,
+  updateOAuthScopes
 } from '../../../src/lib/auth/settings.js'
 
 const version = {
@@ -27,6 +28,12 @@ const catalog = {
 }
 
 describe('buildAuthSettingsBody', () => {
+  it('preserves optional scopes during unrelated auth edits', () => {
+    expect(
+      buildAuthSettingsBody({ ...version, optionalScopes: ['locations.readonly'] }, { webhookUrl: '' })
+    ).toMatchObject({ scopes: ['contacts.readonly'], optionalScopes: ['locations.readonly'] })
+    expect(buildAuthSettingsBody(version, { optionalScopes: [] }).optionalScopes).toEqual([])
+  })
   it('merges changes over current settings and always sends the full object', () => {
     const body = buildAuthSettingsBody(version, { scopes: ['contacts.readonly', 'locations.readonly'] })
     expect(body.scopes).toHaveLength(2)
@@ -38,6 +45,20 @@ describe('buildAuthSettingsBody', () => {
 })
 
 describe('requireAuthPrereqs', () => {
+  it('validates both scope lists and rejects optional-only saves unsupported by the settings API', () => {
+    expect(() => requireAuthPrereqs(version, { scopes: [], optionalScopes: ['locations.readonly'] })).toThrow(
+      /at least one required OAuth scope/i
+    )
+    expect(() => requireAuthPrereqs(version, { optionalScopes: ['locations.readonly'] })).not.toThrow()
+    expect(() => requireAuthPrereqs(version, { optionalScopes: ['contacts.readonly'] })).toThrow(/duplicate scopes/i)
+    expect(() => requireAuthPrereqs(version, { optionalScopes: ['locations.readonly', 'locations.readonly'] })).toThrow(
+      /duplicate scopes/i
+    )
+    expect(() => requireAuthPrereqs(version, { optionalScopes: ['<script>alert(1)</script>'] })).toThrow(/scope names/i)
+    expect(() =>
+      requireAuthPrereqs(version, { scopes: [], optionalScopes: ['locations.readonly'] }, { allowEmpty: true })
+    ).toThrow(/at least one required OAuth scope/i)
+  })
   it('validates final redirect and webhook targets before saving', () => {
     expect(() => requireAuthPrereqs(version, {})).not.toThrow()
     expect(() => requireAuthPrereqs(version, { redirectUris: ['not-a-url'] })).toThrow(/Redirect URI.*valid http/i)
@@ -70,6 +91,28 @@ describe('requireAuthPrereqs', () => {
         subscribedEvents: [{ name: 'ContactCreate' }, { name: 'ContactCreate', url: 'https://a.com/hook' }]
       })
     ).toThrow(/duplicate webhook/i)
+  })
+})
+
+describe('updateOAuthScopes', () => {
+  const selected = { ...version, optionalScopes: ['locations.readonly'] }
+
+  it('moves scopes between required and optional without overlap', () => {
+    expect(updateOAuthScopes(selected, ['contacts.readonly'], 'optional')).toEqual({
+      scopes: [],
+      optionalScopes: ['locations.readonly', 'contacts.readonly']
+    })
+    expect(updateOAuthScopes(selected, ['locations.readonly'], 'required')).toEqual({
+      scopes: ['contacts.readonly', 'locations.readonly'],
+      optionalScopes: []
+    })
+  })
+
+  it('defaults new scopes to required but preserves existing optional selections', () => {
+    expect(updateOAuthScopes(selected, ['locations.readonly', 'users.readonly'])).toEqual({
+      scopes: ['contacts.readonly', 'users.readonly'],
+      optionalScopes: ['locations.readonly']
+    })
   })
 })
 

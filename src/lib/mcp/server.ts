@@ -13,6 +13,7 @@ import type { Toolset } from './tool.js'
 import { accountToolset } from './tools/account.js'
 import { appsToolset } from './tools/apps.js'
 import { docsToolset } from './tools/docs.js'
+import { externalAuthToolset } from './tools/external-auth.js'
 import { releaseToolset } from './tools/release.js'
 import { settingsToolset } from './tools/settings.js'
 import { workspaceToolset } from './tools/workspace.js'
@@ -22,7 +23,7 @@ export interface McpServerOptions {
   toolsets: readonly Toolset[]
 }
 
-const INSTRUCTIONS_PREAMBLE = `${MCP_SERVER_NAME} is the HighLevel Marketplace CLI (\`ghl\`) server for building HighLevel marketplace apps and integrations: OAuth apps, scopes, webhooks, workflow actions and triggers, billing, external authentication, and the HighLevel API.`
+const INSTRUCTIONS_PREAMBLE = `${MCP_SERVER_NAME} is the HighLevel Marketplace CLI (\`ghl\`) server for marketplace apps: OAuth apps, scopes, webhooks, workflow actions and triggers, billing, external auth, and the HighLevel API.`
 
 export function buildServerInstructions(toolsets: readonly Toolset[]): string {
   const lines = toolsets.flatMap(toolset => toolset.instructions.map(line => `- ${line}`))
@@ -53,6 +54,7 @@ export function createMarketplaceMcpServer(config: CliConfig): McpServer {
       accountToolset(config),
       appsToolset(config),
       workspaceToolset(config),
+      externalAuthToolset(config),
       releaseToolset(config),
       settingsToolset(config)
     ]

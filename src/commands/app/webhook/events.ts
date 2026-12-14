@@ -1,7 +1,7 @@
 import { Flags } from '@oclif/core'
 
 import { GhlCommand } from '../../../lib/shared/command.js'
-import { eventsAllowedByScopes } from '../../../lib/auth/settings.js'
+import { configuredOAuthScopes, eventsAllowedByScopes } from '../../../lib/auth/settings.js'
 import { loadAppContext } from '../../../lib/app/section-context.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 
@@ -23,7 +23,7 @@ export default class AppWebhookEvents extends GhlCommand {
       quiet: this.jsonEnabled()
     })
 
-    const available = [...new Set(eventsAllowedByScopes(context.version.allowedScopes ?? [], catalog))]
+    const available = [...new Set(eventsAllowedByScopes(configuredOAuthScopes(context.version), catalog))]
     const subscribed = new Set((context.version.subscribedEvents ?? []).map(event => event.name))
 
     if (this.jsonEnabled()) return { available, subscribed: [...subscribed] }

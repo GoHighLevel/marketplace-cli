@@ -23,6 +23,7 @@ const EXPECTED_DOMAINS = [
   'billing',
   'config',
   'docs',
+  'external-auth',
   'mcp',
   'secrets',
   'shared',
@@ -47,6 +48,7 @@ const DOMAIN_FILENAME_RULES = [
     ]
   },
   { directory: 'docs', redundantPrefixes: ['doc', 'docs'] },
+  { directory: 'external-auth', redundantPrefixes: ['external-auth'] },
   { directory: 'mcp', redundantPrefixes: ['mcp'] },
   { directory: path.join('mcp', 'tools'), redundantPrefixes: ['tool', 'tools'] },
   { directory: 'secrets', redundantPrefixes: ['secret', 'secrets'] },
