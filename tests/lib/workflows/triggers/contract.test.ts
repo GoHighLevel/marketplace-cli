@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  unsupportedWorkflowTriggerFilterProperties,
   workflowTriggerPrerequisiteErrors,
   WORKFLOW_TRIGGER_REQUIRED_SCOPE
 } from '../../../../src/lib/workflows/triggers/contract.js'
+
+describe('workflow trigger filter properties by field type', () => {
+  it('lists option sources for every filter type other than select and multiselect', () => {
+    const optionSources = ['options', 'mappedTo', 'fetchOptions']
+    expect(unsupportedWorkflowTriggerFilterProperties('string')).toEqual(optionSources)
+    expect(unsupportedWorkflowTriggerFilterProperties('DYNAMIC')).toEqual(optionSources)
+    expect(unsupportedWorkflowTriggerFilterProperties('select')).toEqual([])
+    expect(unsupportedWorkflowTriggerFilterProperties('multiselect')).toEqual([])
+  })
+
+  it('lists nothing for a filter type it does not know', () => {
+    expect(unsupportedWorkflowTriggerFilterProperties('future-type')).toEqual([])
+    expect(unsupportedWorkflowTriggerFilterProperties(undefined)).toEqual([])
+  })
+})
 
 describe('workflow trigger app prerequisites', () => {
   const valid = {

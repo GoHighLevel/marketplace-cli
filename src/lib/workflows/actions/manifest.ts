@@ -1,5 +1,6 @@
 import { isRecord } from '../../api/response.js'
 import { hydrateWorkflowHeaders, redactWorkflowHeaders } from '../shared/nested-headers.js'
+import { unsupportedWorkflowActionInputProperties } from './contract.js'
 
 export type WorkflowActionStatus = 'draft' | 'in_review' | 'published'
 export type WorkflowActionExecutionType = 'API' | 'CODE'
@@ -215,7 +216,11 @@ function copyKnown(source: Record<string, unknown>, fields: readonly string[]): 
 
 function toInput(value: unknown): WorkflowActionInput | undefined {
   if (!isRecord(value)) return undefined
-  return copyKnown(value, INPUT_FIELDS) as unknown as WorkflowActionInput
+  const unsupported = unsupportedWorkflowActionInputProperties(value.fieldType)
+  return copyKnown(
+    value,
+    INPUT_FIELDS.filter(field => !unsupported.includes(field))
+  ) as unknown as WorkflowActionInput
 }
 
 function toInfo(value: unknown, fallbackName = ''): WorkflowActionInfo {

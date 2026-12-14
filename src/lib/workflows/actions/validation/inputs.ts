@@ -10,7 +10,14 @@ import {
   unknownProperties
 } from '../../shared/schema-primitives.js'
 import { WORKFLOW_FIELD_KEY_MAX_LENGTH, isWorkflowFieldKey } from '../../shared/value-validation.js'
-import { WORKFLOW_ACTION_FIELD_TYPES, WORKFLOW_ACTION_INTERNAL_REFERENCES } from '../contract.js'
+import {
+  WORKFLOW_ACTION_FIELD_TYPES,
+  WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS,
+  WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALUE,
+  WORKFLOW_ACTION_INTERNAL_REFERENCES,
+  WORKFLOW_ACTION_OPTION_FIELD_TYPES,
+  WORKFLOW_ACTION_OPTION_SOURCES
+} from '../contract.js'
 import { validateFunctionExpression, validateRules } from './code.js'
 import { validateDynamicFieldsConfig, validateDynamicSource, validateFetchOptions, validateOptions } from './sources.js'
 
@@ -207,19 +214,22 @@ export function validateInput(
   if (input.dynamicFieldsConfig !== undefined)
     validateDynamicFieldsConfig(input.dynamicFieldsConfig, `${path}.dynamicFieldsConfig`, errors)
   if (input.value !== undefined) {
-    if (['attachment', 'DYNAMIC'].includes(String(input.fieldType))) {
+    if (WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALUE.includes(String(input.fieldType))) {
       errors.push(`${path}.value is not supported for ${input.fieldType} inputs.`)
     } else {
       optionalString(input.value, `${path}.value`, errors)
     }
   }
-  if (input.validations !== undefined && ['DYNAMIC', 'custom-html'].includes(String(input.fieldType))) {
+  if (
+    input.validations !== undefined &&
+    WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS.includes(String(input.fieldType))
+  ) {
     errors.push(`${path}.validations are not supported for ${input.fieldType} inputs.`)
   }
-  const selectTypes = ['select', 'multiselect', 'radio']
+  const selectTypes = WORKFLOW_ACTION_OPTION_FIELD_TYPES
   const dynamicSourceTypes = [...selectTypes, 'select_with_pagination', 'multiselect_with_pagination']
   if (!selectTypes.includes(String(input.fieldType))) {
-    for (const property of ['options', 'mappedTo', 'fetchOptions']) {
+    for (const property of WORKFLOW_ACTION_OPTION_SOURCES) {
       if (input[property] !== undefined) {
         errors.push(`${path}.${property} is supported only for select, multiselect, or radio inputs.`)
       }
@@ -238,7 +248,7 @@ export function validateInput(
   if (input.variant !== undefined && !['standard', 'tile-picker'].includes(String(input.variant))) {
     errors.push(`${path}.variant must be "standard" or "tile-picker".`)
   }
-  if (input.variant === 'tile-picker' && !['select', 'multiselect', 'radio'].includes(String(input.fieldType))) {
+  if (input.variant === 'tile-picker' && !selectTypes.includes(String(input.fieldType))) {
     errors.push(`${path}.variant "tile-picker" is supported only for select, multiselect, and radio fields.`)
   }
   if (input.variantConfig !== undefined && input.variant !== 'tile-picker') {

@@ -5,6 +5,7 @@ import {
   createWorkflowActionScaffold,
   toWorkflowActionUpdateBody
 } from '../../../../src/lib/workflows/actions/manifest.js'
+import { validateWorkflowActionsManifest } from '../../../../src/lib/workflows/actions/schema.js'
 
 describe('workflow action manifests', () => {
   it('groups every remote action version and excludes server-owned fields', () => {
@@ -186,6 +187,60 @@ describe('workflow action manifests', () => {
       url: 'https://example.com/action',
       method: 'POST'
     })
+  })
+
+  it('drops the input properties the developer portal saves for a field type that hides them', () => {
+    const rule = { rule: 'isValidEmail', errorMessage: 'Invalid email' }
+    const options = [{ label: 'A', value: 'a' }]
+    const dynamicFieldsConfig = { url: 'https://example.com/fields' }
+    const manifest = buildWorkflowActionsManifest('app-1', [
+      {
+        templateId: 'action-1',
+        appId: 'app-1',
+        key: 'create_video',
+        version: '1.0',
+        status: 'draft',
+        info: { name: 'Create video' },
+        inputs: [
+          {
+            field: 'DYNAMIC',
+            title: 'Campaign',
+            fieldType: 'DYNAMIC',
+            required: false,
+            value: 'leftover',
+            validations: [rule],
+            options,
+            dynamicFieldsConfig
+          },
+          { field: 'notice', title: 'Notice', fieldType: 'custom-html', validations: [] },
+          { field: 'file', title: 'File', fieldType: 'attachment', value: 'leftover', validations: [] },
+          { field: 'subject', title: 'Subject', fieldType: 'string', value: 'Hello', validations: [rule], options },
+          { field: 'owner', title: 'Owner', fieldType: 'numerical', mappedTo: 'USERS' },
+          { field: 'notes', title: 'Notes', fieldType: 'textarea', fetchOptions: { url: 'https://example.com' } },
+          { field: 'plan', title: 'Plan', fieldType: 'select', value: 'a', validations: [], options }
+        ]
+      }
+    ])
+
+    expect(manifest.actions[0].versions[0].inputs).toEqual([
+      { field: 'DYNAMIC', title: 'Campaign', fieldType: 'DYNAMIC', required: false, dynamicFieldsConfig },
+      { field: 'notice', title: 'Notice', fieldType: 'custom-html' },
+      { field: 'file', title: 'File', fieldType: 'attachment', validations: [] },
+      { field: 'subject', title: 'Subject', fieldType: 'string', value: 'Hello', validations: [rule] },
+      { field: 'owner', title: 'Owner', fieldType: 'numerical' },
+      { field: 'notes', title: 'Notes', fieldType: 'textarea' },
+      { field: 'plan', title: 'Plan', fieldType: 'select', value: 'a', validations: [], options }
+    ])
+    expect(validateWorkflowActionsManifest(manifest)).toEqual([])
+  })
+
+  it('keeps every property of an input whose field type it does not know', () => {
+    const input = { field: 'mystery', title: 'Mystery', fieldType: 'future-type', value: 'x', options: [] }
+    const manifest = buildWorkflowActionsManifest('app-1', [
+      { templateId: 'action-1', appId: 'app-1', key: 'create_video', version: '1.0', inputs: [input] }
+    ])
+
+    expect(manifest.actions[0].versions[0].inputs).toEqual([input])
   })
 
   it('hydrates preserved and environment-backed headers only when creating the API body', () => {
