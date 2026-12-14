@@ -1,6 +1,11 @@
 import { isRecord } from '../../api/response.js'
 import { workflowActionKeyValidationErrors } from '../actions/key.js'
-import { WORKFLOW_TRIGGER_FIELD_TYPES, WORKFLOW_TRIGGER_INTERNAL_REFERENCES } from './contract.js'
+import {
+  WORKFLOW_TRIGGER_FIELD_TYPES,
+  WORKFLOW_TRIGGER_INTERNAL_REFERENCES,
+  WORKFLOW_TRIGGER_OPTION_FIELD_TYPES,
+  WORKFLOW_TRIGGER_OPTION_SOURCES
+} from './contract.js'
 import {
   type WorkflowTriggerDefinition,
   type WorkflowTriggersManifest,
@@ -192,8 +197,8 @@ function validateFilter(
     }
   }
 
-  const optionSources = ['options', 'mappedTo', 'fetchOptions'].filter(source => value[source] !== undefined)
-  if (value.fieldType === 'select' || value.fieldType === 'multiselect') {
+  const optionSources = WORKFLOW_TRIGGER_OPTION_SOURCES.filter(source => value[source] !== undefined)
+  if (typeof value.fieldType === 'string' && WORKFLOW_TRIGGER_OPTION_FIELD_TYPES.includes(value.fieldType)) {
     if (optionSources.length !== 1) {
       errors.push(`${path} must define exactly one option source: options, mappedTo, or fetchOptions.`)
     }

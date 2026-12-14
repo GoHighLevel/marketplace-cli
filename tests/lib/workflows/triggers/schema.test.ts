@@ -97,6 +97,12 @@ describe('workflow trigger schema validation', () => {
         title: 'Dynamic two',
         fieldType: 'DYNAMIC',
         dynamicFieldsConfig: { url: 'https://127.0.0.1/private' }
+      },
+      {
+        field: 'contact.id',
+        title: 'Contact ID',
+        fieldType: 'string',
+        options: [{ label: 'One', value: 'one' }]
       }
     ]
 
@@ -104,6 +110,7 @@ describe('workflow trigger schema validation', () => {
     expect(errors).toEqual(
       expect.arrayContaining([
         expect.stringContaining('must define exactly one option source'),
+        expect.stringContaining('filters[3] option sources are supported only for select and multiselect filters'),
         expect.stringContaining('required must be false for a dynamic filter'),
         expect.stringContaining('dynamicFieldsConfig is required for a dynamic filter'),
         expect.stringContaining('may contain at most one DYNAMIC filter'),

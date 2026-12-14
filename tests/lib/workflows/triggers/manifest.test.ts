@@ -53,6 +53,38 @@ describe('workflow trigger manifest mapping', () => {
     })
   })
 
+  it('drops the option sources the developer portal saves for a filter type that hides them', () => {
+    const options = [{ label: 'Example', value: 'abc' }]
+    const dynamicFieldsConfig = { url: 'https://example.com/filters' }
+    const manifest = buildWorkflowTriggersManifest('app-1', [
+      {
+        appId: 'app-1',
+        templateId: 'trigger-1',
+        key: 'contact_changed',
+        version: '1.0',
+        status: 'draft',
+        info: { name: 'Contact changed' },
+        filters: [
+          { field: 'contact.id', title: 'Contact ID', fieldType: 'string', altersDynamicField: false, options },
+          { field: 'contact.owner', title: 'Owner', fieldType: 'string', mappedTo: 'USERS' },
+          { field: 'contact.plan', title: 'Plan', fieldType: 'string', fetchOptions: { url: 'https://example.com' } },
+          { field: 'DYNAMIC', title: 'More', fieldType: 'DYNAMIC', required: false, options, dynamicFieldsConfig },
+          { field: 'contact.tier', title: 'Tier', fieldType: 'select', options },
+          { field: 'contact.future', title: 'Future', fieldType: 'future-type', options }
+        ]
+      }
+    ])
+
+    expect(manifest.triggers[0].versions[0].filters).toEqual([
+      { field: 'contact.id', title: 'Contact ID', fieldType: 'string', altersDynamicField: false },
+      { field: 'contact.owner', title: 'Owner', fieldType: 'string' },
+      { field: 'contact.plan', title: 'Plan', fieldType: 'string' },
+      { field: 'DYNAMIC', title: 'More', fieldType: 'DYNAMIC', required: false, dynamicFieldsConfig },
+      { field: 'contact.tier', title: 'Tier', fieldType: 'select', options },
+      { field: 'contact.future', title: 'Future', fieldType: 'future-type', options }
+    ])
+  })
+
   it('creates deterministic empty and draft manifests', () => {
     expect(createEmptyWorkflowTriggersManifest('app-1')).toEqual({ schemaVersion: 1, appId: 'app-1', triggers: [] })
     expect(createWorkflowTriggerScaffold('Contact changed', 'contact_changed')).toEqual({

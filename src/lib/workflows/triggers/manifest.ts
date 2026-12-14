@@ -1,5 +1,6 @@
 import { isRecord } from '../../api/response.js'
 import { hydrateWorkflowHeaders, redactWorkflowHeaders } from '../shared/nested-headers.js'
+import { unsupportedWorkflowTriggerFilterProperties } from './contract.js'
 
 export type WorkflowTriggerStatus = 'draft' | 'in_review' | 'published'
 
@@ -102,7 +103,11 @@ function toInfo(value: unknown, fallbackName = ''): WorkflowTriggerInfo {
 
 function toFilter(value: unknown): WorkflowTriggerFilter | undefined {
   if (!isRecord(value)) return undefined
-  return copyKnown(value, FILTER_FIELDS) as unknown as WorkflowTriggerFilter
+  const unsupported = unsupportedWorkflowTriggerFilterProperties(value.fieldType)
+  return copyKnown(
+    value,
+    FILTER_FIELDS.filter(field => !unsupported.includes(field))
+  ) as unknown as WorkflowTriggerFilter
 }
 
 function toVersion(remote: Record<string, unknown>): WorkflowTriggerVersion {
