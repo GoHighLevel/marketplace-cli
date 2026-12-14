@@ -47,6 +47,28 @@ export const WORKFLOW_ACTION_FIELD_TYPES = [
   'toggle'
 ] as const
 
+export const WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALUE: readonly string[] = ['attachment', 'DYNAMIC']
+
+export const WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS: readonly string[] = ['DYNAMIC', 'custom-html']
+
+export const WORKFLOW_ACTION_OPTION_FIELD_TYPES: readonly string[] = ['select', 'multiselect', 'radio']
+
+export const WORKFLOW_ACTION_OPTION_SOURCES: readonly string[] = ['options', 'mappedTo', 'fetchOptions']
+
+/* The input properties a field type does not support. The developer portal
+   hides their form controls for that type but still saves what they held, so
+   a pull drops them instead of failing validation. */
+export function unsupportedWorkflowActionInputProperties(fieldType: unknown): readonly string[] {
+  if (typeof fieldType !== 'string' || !(WORKFLOW_ACTION_FIELD_TYPES as readonly string[]).includes(fieldType)) {
+    return []
+  }
+  return [
+    ...(WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALUE.includes(fieldType) ? ['value'] : []),
+    ...(WORKFLOW_ACTION_FIELD_TYPES_WITHOUT_VALIDATIONS.includes(fieldType) ? ['validations'] : []),
+    ...(WORKFLOW_ACTION_OPTION_FIELD_TYPES.includes(fieldType) ? [] : WORKFLOW_ACTION_OPTION_SOURCES)
+  ]
+}
+
 export const WORKFLOW_ACTION_REQUIRED_SCOPE = 'workflows.readonly'
 
 export function workflowActionPrerequisiteErrors(allowedScopes: readonly string[], actionCount: number): string[] {

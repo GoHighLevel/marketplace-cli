@@ -1,5 +1,19 @@
 export const WORKFLOW_TRIGGER_FIELD_TYPES = ['DYNAMIC', 'multiselect', 'select', 'string'] as const
 
+export const WORKFLOW_TRIGGER_OPTION_FIELD_TYPES: readonly string[] = ['select', 'multiselect']
+
+export const WORKFLOW_TRIGGER_OPTION_SOURCES: readonly string[] = ['options', 'mappedTo', 'fetchOptions']
+
+/* The filter properties a field type does not support. The developer portal
+   hides their form controls for that type but still saves what they held, so
+   a pull drops them instead of failing validation. */
+export function unsupportedWorkflowTriggerFilterProperties(fieldType: unknown): readonly string[] {
+  if (typeof fieldType !== 'string' || !(WORKFLOW_TRIGGER_FIELD_TYPES as readonly string[]).includes(fieldType)) {
+    return []
+  }
+  return WORKFLOW_TRIGGER_OPTION_FIELD_TYPES.includes(fieldType) ? [] : WORKFLOW_TRIGGER_OPTION_SOURCES
+}
+
 export const WORKFLOW_TRIGGER_INTERNAL_REFERENCES = [
   'COUNTRIES',
   'CAMPAIGNS',

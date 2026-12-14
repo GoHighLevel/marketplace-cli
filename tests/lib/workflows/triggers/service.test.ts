@@ -92,6 +92,48 @@ describe('workflow trigger service orchestration', () => {
     ).rejects.toThrow(/belongs to app "app-2"/i)
   })
 
+  it('pulls a trigger whose filter the developer portal saved with hidden option values', async () => {
+    const snapshot = await fetchWorkflowTriggersSnapshot(
+      api({
+        listWorkflowTriggerConfigs: vi.fn().mockResolvedValue([
+          config({
+            customVarsJson: { contact: { id: 'abc' } },
+            filters: [
+              {
+                field: 'contact.id',
+                title: 'Contact ID',
+                required: true,
+                fieldType: 'string',
+                altersDynamicField: false,
+                options: [{ label: 'Example', value: 'abc' }]
+              }
+            ]
+          })
+        ])
+      }),
+      'app-1'
+    )
+
+    const expected = [
+      { field: 'contact.id', title: 'Contact ID', required: true, fieldType: 'string', altersDynamicField: false }
+    ]
+    expect(snapshot.manifest.triggers[0].versions[0].filters).toEqual(expected)
+    expect(snapshot.runtime.triggers[0].versions[0].filters).toEqual(expected)
+  })
+
+  it('still refuses a portal filter that the filter type cannot express', async () => {
+    const filters = [{ field: 'contact.id', title: 'Contact ID', fieldType: 'select' }]
+    const client = api({
+      listWorkflowTriggerConfigs: vi
+        .fn()
+        .mockResolvedValue([config({ customVarsJson: { contact: { id: 'abc' } }, filters })])
+    })
+
+    await expect(fetchWorkflowTriggersSnapshot(client, 'app-1')).rejects.toThrow(
+      /unsupported configuration:\n- .*filters\[0\] must define exactly one option source/
+    )
+  })
+
   it('redacts local headers while retaining runtime values for safe preservation', async () => {
     const snapshot = await fetchWorkflowTriggersSnapshot(
       api({

@@ -82,6 +82,46 @@ describe('workflow action service orchestration', () => {
     await expect(fetchWorkflowActionsManifest(client, 'app-1')).rejects.toThrow(/registry.*template-1.*configuration/i)
   })
 
+  it('pulls an action whose inputs the developer portal saved with hidden form values', async () => {
+    const inputs = [
+      {
+        field: 'DYNAMIC',
+        title: 'Campaign',
+        fieldType: 'DYNAMIC',
+        required: false,
+        value: 'leftover',
+        validations: [],
+        dynamicFieldsConfig: { url: 'https://example.com/fields' }
+      },
+      { field: 'file', title: 'File', fieldType: 'attachment', value: 'leftover', validations: [] },
+      { field: 'subject', title: 'Subject', fieldType: 'string', options: [{ label: 'A', value: 'a' }] }
+    ]
+    const client = api({ listWorkflowActionConfigs: vi.fn().mockResolvedValue([{ ...config(), inputs }]) })
+
+    const manifest = await fetchWorkflowActionsManifest(client, 'app-1')
+
+    expect(manifest.actions[0].versions[0].inputs).toEqual([
+      {
+        field: 'DYNAMIC',
+        title: 'Campaign',
+        fieldType: 'DYNAMIC',
+        required: false,
+        dynamicFieldsConfig: { url: 'https://example.com/fields' }
+      },
+      { field: 'file', title: 'File', fieldType: 'attachment', validations: [] },
+      { field: 'subject', title: 'Subject', fieldType: 'string' }
+    ])
+  })
+
+  it('still refuses a portal configuration that the field type cannot express', async () => {
+    const inputs = [{ field: 'plan', title: 'Plan', fieldType: 'radio', mappedTo: 'USERS' }]
+    const client = api({ listWorkflowActionConfigs: vi.fn().mockResolvedValue([{ ...config(), inputs }]) })
+
+    await expect(fetchWorkflowActionsManifest(client, 'app-1')).rejects.toThrow(
+      /unsupported configuration:\n- .*inputs\[0\]\.mappedTo is not supported for radio/
+    )
+  })
+
   it('does not query workflow configurations when the oauth registry is empty', async () => {
     const client = api({
       listWorkflowActionSummaries: vi.fn().mockResolvedValue([]),
