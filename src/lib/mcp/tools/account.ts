@@ -229,7 +229,7 @@ export function accountToolset(config: CliConfig, options: AccountToolsetOptions
   return {
     name: 'account',
     instructions: [
-      'Portal tools use the developer session from `ghl login`. On AUTH_REQUIRED, call login once; the user approves in the browser.'
+      'Portal tools use the `ghl login` session. On AUTH_REQUIRED, call login once; the user approves in the browser.'
     ],
     tools: [
       defineTool({

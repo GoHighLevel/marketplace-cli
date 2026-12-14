@@ -68,7 +68,7 @@ const COMMAND_GROUPS: CommandGroup[] = [
       {
         command: 'ghl app validate',
         description:
-          'Validate local manifests without authentication or API calls. Use `--directory <app-folder>` for another workspace. `--json-schema` prints the app schema and exits; add `--schema <config>` to select the webhook, workflow action, workflow trigger, subscription, or usage-based schema. `--remote` runs the separate server publish-readiness validation and accepts `--app <appId>`.'
+          'Validate local manifests without authentication or API calls. Use `--directory <app-folder>` for another workspace. `--json-schema` prints the app schema and exits; add `--schema <config>` to select the webhook, workflow action, workflow trigger, subscription, usage-based, or external-auth schema. `--remote` runs the separate server publish-readiness validation and accepts `--app <appId>`.'
       },
       {
         command: 'ghl app diff',
@@ -142,12 +142,13 @@ const COMMAND_GROUPS: CommandGroup[] = [
     commands: [
       {
         command: 'ghl app scopes',
-        description: 'Show OAuth scopes configured on the selected app version. Supports `--json`.'
+        description:
+          'Show required and optional OAuth scopes configured on the selected app version. Supports `--json`.'
       },
       {
         command: 'ghl app scopes add [scopes...]',
         description:
-          'Add scopes after validating them against the live scope catalog and app target. The first OAuth save also requires a redirect URI. Sensitive scopes require confirmation or `--force` in automation.'
+          'Add scopes on a draft after catalog validation. Use `--optional` to let installers deselect scopes or `--required` to require them again. New scopes default to required; existing optional scopes retain their classification unless explicitly changed. The first save requires a redirect URI; sensitive scopes require confirmation or `--force`.'
       },
       {
         command: 'ghl app scopes remove [scopes...]',
@@ -222,6 +223,40 @@ const COMMAND_GROUPS: CommandGroup[] = [
         command: 'ghl app webhook unsubscribe [events...]',
         description:
           'Remove event subscriptions from the local app workspace using explicit names or the current-subscription picker, then verify and synchronize JSON and the baseline.'
+      }
+    ]
+  },
+  {
+    title: 'External authentication',
+    commands: [
+      {
+        command: 'ghl app external-auth',
+        description: 'Show the selected app version external-auth configuration with secret-bearing values redacted.'
+      },
+      {
+        command: 'ghl app external-auth pull',
+        description:
+          'Refresh `src/external-auth/config.json`, its generated guide, and the private redacted conflict baseline.'
+      },
+      {
+        command: 'ghl app external-auth validate',
+        description:
+          'Validate the complete Basic or OAuth 2 schema, public URLs, templates, code, secret references, and capability locks locally.'
+      },
+      {
+        command: 'ghl app external-auth diff',
+        description:
+          'Perform a three-way comparison and show exact local/portal changes plus conflicts without exposing credentials.'
+      },
+      {
+        command: 'ghl app external-auth push',
+        description:
+          'Resolve secret references in memory, update a draft, refetch, verify, and advance the redacted baseline. `--dry-run` previews the update.'
+      },
+      {
+        command: 'ghl app external-auth test',
+        description:
+          'Run the saved Basic request or OAuth 2 browser test. Supports `--input-file` and `--no-browser`; diagnostic credentials are redacted.'
       }
     ]
   },
@@ -591,6 +626,9 @@ ${audience}
 - \`.ghl/workflow-triggers-state.json\` stores the separate trigger baseline and must not be edited manually.
 - \`.ghl/conversations-providers-state.json\` stores the separate conversation provider baseline and must not be edited manually.
 - \`.ghl/billing-state.json\` stores app-level plan and meter baselines and must not be edited manually.
+- \`src/external-auth/config.json\` contains complete version-scoped Basic or OAuth 2 provider authentication without plaintext secrets and retains its generated \`$schema\` reference.
+- \`src/external-auth/HIGHLEVEL_EXTERNAL_AUTH.md\` documents external-auth fields, request templates, security rules, testing, and synchronization.
+- \`.ghl/external-auth-state.json\` stores the redacted external-auth baseline and capability locks and must not be edited manually.
 - The developer portal and marketplace API are the source of truth.
 - Client secrets, SSO keys, review credentials, passwords, and other secret values must never be stored in this workspace.
 
@@ -610,6 +648,8 @@ ${audience}
 - For workflow triggers, use \`ghl app triggers validate\`, inspect \`ghl app triggers diff\`, and then run \`ghl app triggers push\`.
 - For conversation providers, use \`ghl app conversation-providers validate\`, inspect \`ghl app conversation-providers diff\`, and then run \`ghl app conversation-providers push\`. Providers belong to the app, not a version: a push changes every installed sub-account immediately, so confirm with the user first.
 - For plans and usage meters, use \`ghl app billing validate\`, inspect \`ghl app billing diff\`, and then run \`ghl app billing push\`.
+- Keep external authentication in \`src/external-auth/config.json\`, never in \`ghl-app.json\`; use \`\${remote}\` or \`\${env:VARIABLE_NAME}\` for every secret-bearing value.
+- For external authentication, use \`ghl app external-auth validate\`, inspect \`ghl app external-auth diff\`, then run \`ghl app external-auth push\` and \`ghl app external-auth test\`.
 - Push validates again, preserves unrelated portal changes, and calls only API sections owning local changes.
 - If the same field changed locally and in the portal, pull first and then reapply the intended local edit.
 - Run \`ghl app pull\` from this workspace to replace generated JSON with current portal values.

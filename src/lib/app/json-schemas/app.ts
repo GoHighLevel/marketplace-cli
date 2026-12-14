@@ -207,6 +207,14 @@ const profilesSchema = object(
 
 const oauthSchema = object(
   {
+    optionalScopes: stringArray(
+      {
+        uniqueItems: true,
+        description:
+          'OAuth scopes installers may deselect. Must not overlap allowedScopes; validated against the live scope catalog.'
+      },
+      stringValue({ minLength: 1, maxLength: 200, pattern: OAUTH_SCOPE_PATTERN })
+    ),
     allowedScopes: stringArray(
       {
         uniqueItems: true,

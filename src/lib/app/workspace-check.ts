@@ -19,6 +19,14 @@ import {
   type ConversationProvidersWorkspace,
   loadConversationProvidersWorkspaceIfPresent
 } from '../conversations-providers/workspace.js'
+import { loadExternalAuthSyncContext, validateLocalExternalAuth } from '../external-auth/command-context.js'
+import {
+  externalAuthChangeDetails,
+  externalAuthOperations,
+  externalAuthSecretTargets,
+  planExternalAuthSync
+} from '../external-auth/sync.js'
+import { type ExternalAuthWorkspace, loadExternalAuthWorkspaceIfPresent } from '../external-auth/workspace.js'
 import { errorMessage } from '../shared/errors.js'
 import { WORKFLOW_ACTIONS_RESOURCE } from '../workflows/actions/resource.js'
 import { describeSecretUse, workflowSecretsToNewTargets } from '../workflows/shared/nested-headers.js'
@@ -47,7 +55,7 @@ import {
 } from './sync.js'
 import { loadRemoteAppSyncContext } from './sync-context.js'
 
-export type WorkspaceModuleName = 'actions' | 'triggers' | 'conversationProviders' | 'billing' | 'app'
+export type WorkspaceModuleName = 'actions' | 'triggers' | 'conversationProviders' | 'billing' | 'externalAuth' | 'app'
 
 export interface ModuleCheck {
   name: WorkspaceModuleName
@@ -322,6 +330,36 @@ async function checkConversationProviders(
   })
 }
 
+/* External auth is one file per version; its only operation sends the whole
+   configuration, so the change details carry the review. */
+async function checkExternalAuth(directory: string, client: ApiClient | undefined): Promise<ModuleCheck | undefined> {
+  let workspace: ExternalAuthWorkspace | undefined
+  try {
+    workspace = await loadExternalAuthWorkspaceIfPresent(directory)
+  } catch (error) {
+    return unreadableCheck('externalAuth', error)
+  }
+  if (!workspace) return undefined
+  const { baseline } = workspace.state
+  const state = {
+    errors: validateLocalExternalAuth(workspace),
+    localChanges: planExternalAuthSync(baseline, workspace.manifest, baseline).localChanges
+  }
+  const local = emptyCheck('externalAuth', await withDigest(state, [workspace.configFile, workspace.stateFile]))
+  return compared(local, client, async signedIn => {
+    const { plan } = await loadExternalAuthSyncContext(directory, signedIn)
+    return {
+      errors: plan.errors,
+      localChanges: plan.localChanges,
+      portalChanges: plan.remoteChanges,
+      conflicts: plan.conflicts,
+      operations: externalAuthOperations(plan),
+      secretTargets: externalAuthSecretTargets(workspace.manifest, plan.localChanges),
+      changeDetails: externalAuthChangeDetails(baseline, workspace.manifest, plan.localChanges)
+    }
+  })
+}
+
 const BILLING_BLOCKED =
   'Not validated: billing reads the workflow action, trigger, and conversation provider files, which must load first (see their errors).'
 
@@ -426,6 +464,7 @@ export async function checkWorkspace(
     ),
     checkConversationProviders(directory, signedIn),
     checkBilling(directory, signedIn),
+    checkExternalAuth(directory, signedIn),
     checkApp(directory, signedIn)
   ])
   const present = modules.filter((module): module is ModuleCheck => module !== undefined)

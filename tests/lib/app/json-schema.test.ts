@@ -223,6 +223,49 @@ function validUsageMeter(): SchemaObject {
   }
 }
 
+function validExternalAuthManifest(): SchemaObject {
+  return {
+    schemaVersion: 1,
+    appId: 'app-1',
+    versionId: 'version-1',
+    enabled: true,
+    updateAllRefreshTokens: false,
+    type: 'oauth2',
+    fields: [],
+    requestConfig: {
+      url: 'https://api.example.com/me',
+      method: 'GET',
+      urlParams: [],
+      headers: [{ key: 'Authorization', value: 'Bearer {{bundle.accessToken}}' }],
+      body: []
+    },
+    capabilities: { hasWhoAmIApi: false, multiAuthEnabled: false },
+    oauth2: {
+      externalAppName: 'Example',
+      clientId: '${env:PROVIDER_CLIENT_ID}',
+      clientSecret: '${env:PROVIDER_CLIENT_SECRET}',
+      scopes: 'read write',
+      pkceEnabled: false,
+      authorizationUrlConfig: {
+        url: 'https://accounts.example.com/oauth/authorize',
+        method: 'GET',
+        urlParams: [],
+        headers: [],
+        body: []
+      },
+      accessTokenConfig: {
+        url: 'https://accounts.example.com/oauth/token',
+        method: 'POST',
+        urlParams: [],
+        headers: [],
+        body: []
+      },
+      isAutoRefreshTokenEnabled: false,
+      userInfoSameAsRequestConfig: false
+    }
+  }
+}
+
 function localReferences(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(localReferences)
   if (!value || typeof value !== 'object') return []
@@ -254,6 +297,21 @@ afterEach(async () => {
 })
 
 describe('JSON schema registry', () => {
+  it('accepts legacy scope lists and validates optional scope input with the same schema rules', () => {
+    const app = validAppManifest()
+    const oauth = app.oauth as SchemaObject
+    expect(validateJsonSchema('app', app, 'app')).toEqual([])
+    oauth.optionalScopes = ['locations.readonly']
+    expect(validateJsonSchema('app', app, 'app')).toEqual([])
+    oauth.optionalScopes = ['<script>alert(1)</script>']
+    expect(validateJsonSchema('app', app, 'app')).toEqual(
+      expect.arrayContaining([expect.stringMatching(/optionalScopes/)])
+    )
+    oauth.optionalScopes = ['locations.readonly', 'locations.readonly']
+    expect(validateJsonSchema('app', app, 'app')).toEqual(
+      expect.arrayContaining([expect.stringMatching(/optionalScopes.*duplicate/i)])
+    )
+  })
   it('compiles and validates every emitted contract with the production validator', () => {
     const manifests = {
       app: validAppManifest(),
@@ -269,7 +327,8 @@ describe('JSON schema registry', () => {
         alwaysShow: false
       },
       subscription: validSubscription(),
-      'usage-based': validUsageMeter()
+      'usage-based': validUsageMeter(),
+      'external-auth': validExternalAuthManifest()
     }
 
     for (const name of JSON_SCHEMA_NAMES) {
@@ -324,7 +383,8 @@ describe('JSON schema registry', () => {
       'workflow-trigger',
       'conversation-provider',
       'subscription',
-      'usage-based'
+      'usage-based',
+      'external-auth'
     ])
 
     for (const name of JSON_SCHEMA_NAMES) {
@@ -345,6 +405,7 @@ describe('JSON schema registry', () => {
     expect(getJsonSchema('workflow-trigger').definitions).toHaveProperty('triggerFilter')
     expect(getJsonSchema('subscription').definitions).toHaveProperty('subscriptionPlan')
     expect(getJsonSchema('usage-based').definitions).toHaveProperty('usageMeter')
+    expect(getJsonSchema('external-auth').definitions).toHaveProperty('requestConfig')
   })
 
   it('returns independent schema values that callers cannot mutate globally', () => {
@@ -453,6 +514,19 @@ describe('JSON schema registry', () => {
     const usage = getJsonSchema('usage-based')
     expect(schemaProperty(usage, 'meters')).toMatchObject({ description: expect.stringMatching(/meter/i) })
     expect(schemaObject((usage.definitions as SchemaObject).usageMeter)).toHaveProperty('allOf')
+
+    const externalAuth = getJsonSchema('external-auth')
+    expect(schemaProperty(externalAuth, 'fields')).toMatchObject({
+      maxItems: 3,
+      description: expect.stringMatching(/installation/i)
+    })
+    expect(schemaObject((externalAuth.definitions as SchemaObject).requestConfig)).toHaveProperty('allOf')
+    const oauth2Config = schemaObject((externalAuth.definitions as SchemaObject).oauth2Config)
+    expect(schemaProperty(oauth2Config, 'singleRedirectUriEnabled')).toMatchObject({
+      type: 'boolean',
+      description: expect.stringMatching(/redirect/i)
+    })
+    expect(oauth2Config.required).not.toContain('singleRedirectUriEnabled')
   })
 
   it('enforces webhook, workflow, and billing relationships without rejecting valid manifests', () => {
@@ -499,6 +573,11 @@ describe('JSON schema registry', () => {
     delete tier.minPricePerUnit
     delete tier.maxPricePerUnit
     expect(schemaAccepts('usage-based', invalidUsageUnit)).toBe(false)
+
+    const externalAuth = validExternalAuthManifest()
+    expect(schemaAccepts('external-auth', externalAuth)).toBe(true)
+    externalAuth.basic = { accountInfoSameAsRequestConfig: false }
+    expect(schemaAccepts('external-auth', externalAuth)).toBe(false)
   })
 })
 
@@ -558,7 +637,8 @@ describe('schema references', () => {
       'workflow-trigger': '../../../../.ghl/schemas/ghl-workflow-trigger.schema.json',
       'conversation-provider': '../../../.ghl/schemas/ghl-conversation-provider.schema.json',
       subscription: '../../.ghl/schemas/ghl-subscription.schema.json',
-      'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json'
+      'usage-based': '../../.ghl/schemas/ghl-usage-based.schema.json',
+      'external-auth': '../../.ghl/schemas/ghl-external-auth.schema.json'
     })
   })
 })

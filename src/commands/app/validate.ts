@@ -6,6 +6,7 @@ import { validateLocalBillingIntent } from '../../lib/billing/command-context.js
 import { loadBillingWorkspaceIfPresent } from '../../lib/billing/workspace.js'
 import { validateLocalConversationProviders } from '../../lib/conversations-providers/command-context.js'
 import { loadConversationProvidersWorkspaceIfPresent } from '../../lib/conversations-providers/workspace.js'
+import { loadExternalAuthWorkspaceIfPresent } from '../../lib/external-auth/workspace.js'
 import { loadAppContext } from '../../lib/app/section-context.js'
 import { withSpinner } from '../../lib/shared/spinner.js'
 import { loadWorkflowActionsWorkspaceIfPresent } from '../../lib/workflows/actions/workspace.js'
@@ -58,11 +59,12 @@ export default class AppValidate extends GhlCommand {
     }
     if (!flags.remote) {
       const workspace = await loadValidatedLocalWorkspace(flags.directory)
-      const [workflowActions, workflowTriggers, billing, conversationProviders] = await Promise.all([
+      const [workflowActions, workflowTriggers, billing, conversationProviders, externalAuth] = await Promise.all([
         loadWorkflowActionsWorkspaceIfPresent(flags.directory),
         loadWorkflowTriggersWorkspaceIfPresent(flags.directory),
         loadBillingWorkspaceIfPresent(flags.directory),
-        loadConversationProvidersWorkspaceIfPresent(flags.directory)
+        loadConversationProvidersWorkspaceIfPresent(flags.directory),
+        loadExternalAuthWorkspaceIfPresent(flags.directory)
       ])
       const triggerErrors = workflowTriggers
         ? workflowTriggerPrerequisiteErrors({
@@ -93,6 +95,9 @@ export default class AppValidate extends GhlCommand {
         subscriptionPlans: billing?.subscriptions.plans.length ?? 0,
         usageMeters: billing?.usage.meters.length ?? 0,
         conversationProviders: conversationProviders?.manifest.providers.length ?? 0,
+        externalAuth: externalAuth
+          ? { enabled: externalAuth.manifest.enabled, type: externalAuth.manifest.type }
+          : null,
         errors: []
       }
       if (this.jsonEnabled()) return result
@@ -100,7 +105,8 @@ export default class AppValidate extends GhlCommand {
         `Local app configuration is valid (${workspace.validation.sections.length} app section(s), ` +
           `${result.workflowActions} workflow action(s), ${result.workflowTriggers} workflow trigger(s), ` +
           `${result.subscriptionPlans} subscription plan(s), ${result.usageMeters} usage meter(s), ` +
-          `${result.conversationProviders} conversation provider(s)).`
+          `${result.conversationProviders} conversation provider(s), ` +
+          `external auth ${result.externalAuth?.enabled ? 'enabled' : 'disabled'}).`
       )
       return
     }

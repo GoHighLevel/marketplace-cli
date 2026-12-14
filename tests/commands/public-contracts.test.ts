@@ -18,12 +18,18 @@ import AppConversationProvidersPush from '../../src/commands/app/conversation-pr
 import AppConversationProvidersValidate from '../../src/commands/app/conversation-providers/validate.js'
 import AppCreate from '../../src/commands/app/create.js'
 import AppDiff from '../../src/commands/app/diff.js'
+import AppExternalAuthTest from '../../src/commands/app/external-auth/test.js'
+import AppExternalAuthValidate from '../../src/commands/app/external-auth/validate.js'
 import AppKeysCreate from '../../src/commands/app/keys/create.js'
 import AppPublish from '../../src/commands/app/publish.js'
 import AppPull from '../../src/commands/app/pull.js'
 import AppPush from '../../src/commands/app/push.js'
 import AppScopesAdd from '../../src/commands/app/scopes/add.js'
 import AppSecurityReview from '../../src/commands/app/security-review.js'
+import AppScopes from '../../src/commands/app/scopes/index.js'
+import AppScopesAdd from '../../src/commands/app/scopes/add.js'
+import AppScopesRemove from '../../src/commands/app/scopes/remove.js'
+import * as sectionContext from '../../src/lib/app/section-context.js'
 import AppSsoKey from '../../src/commands/app/sso-key.js'
 import AppTriggersValidate from '../../src/commands/app/triggers/validate.js'
 import AppTypes from '../../src/commands/app/types.js'
@@ -42,6 +48,12 @@ import { completeAppVersion } from '../helpers/app-files.js'
 import { writeConversationProvidersWorkspace } from '../../src/lib/conversations-providers/workspace.js'
 import { writeTestWorkspace } from '../helpers/workspace.js'
 import { API, CONVERSATIONS, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS } from '../helpers/portal.js'
+import * as externalAuthContext from '../../src/lib/external-auth/command-context.js'
+import type { ExternalAuthSyncContext } from '../../src/lib/external-auth/command-context.js'
+import type { ExternalAuthManifest } from '../../src/lib/external-auth/manifest.js'
+import * as externalAuthService from '../../src/lib/external-auth/service.js'
+import * as externalAuthWorkspace from '../../src/lib/external-auth/workspace.js'
+import type { ExternalAuthWorkspace } from '../../src/lib/external-auth/workspace.js'
 
 type CommandConstructor = new (argv: string[], config: Config) => Command
 
@@ -135,6 +147,84 @@ describe('public command contracts', () => {
     expect(ids.filter((_, index) => commands[index].enableJsonFlag !== true)).toEqual([])
   })
 
+  it('classifies and removes optional scopes through the public commands while preserving other auth settings', async () => {
+    const version = {
+      _id: 'version-1',
+      status: 'draft',
+      allowedScopes: ['contacts.readonly', 'workflows.readonly'],
+      optionalScopes: ['locations.readonly'],
+      redirectUris: ['https://example.com/callback'],
+      webhookUrl: 'https://example.com/hooks',
+      subscribedEvents: [{ name: 'ContactCreate' }]
+    }
+    const update = vi.fn().mockResolvedValue({})
+    const loader = vi.spyOn(sectionContext, 'loadAppContext').mockResolvedValue({
+      selected: { appId: 'app-1', versionId: 'version-1' },
+      version,
+      client: {
+        getScopesCatalog: vi.fn().mockResolvedValue([{ scope: 'contacts.readonly' }, { scope: 'locations.readonly' }]),
+        getWebhooksCatalog: vi.fn().mockResolvedValue({ mapping: { 'contacts.readonly': ['ContactCreate'] } }),
+        updateAuthSettings: update
+      }
+    } as unknown as sectionContext.AppContext)
+    try {
+      const optional = await runCommand(AppScopesAdd, ['contacts.readonly', '--optional'])
+      expect(optional.stderr).toBe('')
+      expect(update).toHaveBeenLastCalledWith(
+        'app-1',
+        'version-1',
+        expect.objectContaining({
+          scopes: ['workflows.readonly'],
+          optionalScopes: ['locations.readonly', 'contacts.readonly'],
+          subscribedEvents: version.subscribedEvents
+        })
+      )
+      const required = await runCommand(AppScopesAdd, ['locations.readonly', '--required'])
+      expect(required.stderr).toBe('')
+      expect(update).toHaveBeenLastCalledWith(
+        'app-1',
+        'version-1',
+        expect.objectContaining({
+          scopes: ['contacts.readonly', 'workflows.readonly', 'locations.readonly'],
+          optionalScopes: []
+        })
+      )
+      const removed = await runCommand(AppScopesRemove, ['locations.readonly'])
+      expect(removed.stderr).toBe('')
+      expect(update).toHaveBeenLastCalledWith(
+        'app-1',
+        'version-1',
+        expect.objectContaining({
+          scopes: ['contacts.readonly', 'workflows.readonly'],
+          optionalScopes: [],
+          subscribedEvents: version.subscribedEvents
+        })
+      )
+      const shown = await runCommand(AppScopes, ['--json'])
+      expect(JSON.parse(shown.stdout)).toEqual({
+        scopes: ['contacts.readonly', 'workflows.readonly'],
+        optionalScopes: ['locations.readonly']
+      })
+      update.mockClear()
+      version.allowedScopes = ['contacts.readonly']
+      const optionalOnly = await runCommand(AppScopesAdd, ['contacts.readonly', '--optional'])
+      expect(optionalOnly.stderr).toMatch(/at least one required OAuth scope/i)
+      expect(update).not.toHaveBeenCalled()
+    } finally {
+      loader.mockRestore()
+    }
+  })
+
+  it('rejects conflicting scope classification flags before authentication', async () => {
+    const result = await runCommand(AppScopesAdd, ['contacts.readonly', '--required', '--optional'])
+    expect(result.stderr).toMatch(/cannot also|mutually exclusive/i)
+    expect(result.stderr).not.toMatch(/not logged in/i)
+    for (const command of [AppScopesAdd, AppScopesRemove]) {
+      const invalid = await runCommand(command, ['<script>alert(1)</script>'])
+      expect(invalid.stderr).toMatch(/scope names/i)
+      expect(invalid.stderr).not.toMatch(/not logged in|<script>/i)
+    }
+  })
   it('exposes a safe self-update command with a machine-readable dry run', async () => {
     expect(Update.flags).toEqual(
       expect.objectContaining({
@@ -247,7 +337,8 @@ describe('public command contracts', () => {
         'workflow-trigger',
         'conversation-provider',
         'subscription',
-        'usage-based'
+        'usage-based',
+        'external-auth'
       ]
     })
 
@@ -267,6 +358,15 @@ describe('public command contracts', () => {
       $schema: 'http://json-schema.org/draft-07/schema#',
       $id: 'ghl-workflow-action.schema.json',
       title: 'HighLevel Workflow Action'
+    })
+
+    const externalAuthResult = await runCommand(AppValidate, ['--json-schema', '--schema', 'external-auth'])
+    expect(externalAuthResult.exitCode).toBe(0)
+    expect(externalAuthResult.stderr).toBe('')
+    expect(JSON.parse(externalAuthResult.stdout)).toMatchObject({
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      $id: 'ghl-external-auth.schema.json',
+      title: 'HighLevel External Authentication'
     })
 
     const missingMode = await runCommand(AppValidate, ['--schema', 'workflow-action'])
@@ -670,6 +770,106 @@ describe('public command contracts', () => {
     expect(negativeLimit.stderr).toMatch(/greater than or equal to 0/i)
   })
 
+  it('exposes the complete external-auth lifecycle and validates local input before authentication', async () => {
+    expect([...commandIds]).toEqual(
+      expect.arrayContaining([
+        'app:external-auth',
+        'app:external-auth:pull',
+        'app:external-auth:validate',
+        'app:external-auth:diff',
+        'app:external-auth:push',
+        'app:external-auth:test'
+      ])
+    )
+    expect(AppExternalAuthTest.flags).toEqual(
+      expect.objectContaining({
+        directory: expect.any(Object),
+        'input-file': expect.any(Object),
+        'no-browser': expect.any(Object)
+      })
+    )
+
+    const invalid = await runCommand(AppExternalAuthValidate, ['--directory', configDir])
+    expect(invalid.exitCode).not.toBe(0)
+    expect(invalid.stderr).toMatch(/external auth|ghl-app\.json/i)
+    expect(invalid.stderr).not.toMatch(/not logged in/i)
+  })
+
+  it('prints the OAuth authorization URL to stderr before polling in JSON mode', async () => {
+    const authorizationUrl = 'https://oauth.example.com/authorize?client_id=public-client'
+    const state = Buffer.from(JSON.stringify({ uuid: '33e23578-7015-4afb-b524-d3440ed5379e' })).toString('base64url')
+    const manifest: ExternalAuthManifest = {
+      schemaVersion: 1,
+      appId: 'app-1',
+      versionId: 'version-1',
+      enabled: true,
+      updateAllRefreshTokens: false,
+      type: 'oauth2',
+      fields: [],
+      requestConfig: { url: '', method: 'GET', urlParams: [], headers: [], body: [] },
+      capabilities: { hasWhoAmIApi: false, multiAuthEnabled: false }
+    }
+    const workspace = {
+      directory: configDir,
+      app: { appId: 'app-1', versionId: 'version-1', status: 'draft' },
+      manifest,
+      state: {
+        schemaVersion: 1,
+        appId: 'app-1',
+        versionId: 'version-1',
+        baseline: manifest,
+        capabilityLocks: { hasWhoAmIApiDisableLocked: false, multiAuthEnabledDisableLocked: false }
+      },
+      configFile: path.join(configDir, 'src/external-auth/config.json'),
+      guideFile: path.join(configDir, 'src/external-auth/README.md'),
+      stateFile: path.join(configDir, '.ghl/external-auth-state.json')
+    } satisfies ExternalAuthWorkspace
+    const client = {
+      getExternalAuthTestUrl: vi.fn().mockResolvedValue({ url: authorizationUrl, state })
+    }
+    const context = {
+      appId: 'app-1',
+      versionId: 'version-1',
+      client,
+      directory: configDir,
+      local: workspace,
+      remote: { manifest, raw: {} },
+      remoteVersion: { _id: 'version-1', status: 'draft' },
+      locks: { hasWhoAmIApiDisableLocked: false, multiAuthEnabledDisableLocked: false },
+      plan: {
+        desired: manifest,
+        localChanges: [],
+        remoteChanges: [],
+        conflicts: [],
+        errors: [],
+        updateRequired: false
+      }
+    } as unknown as ExternalAuthSyncContext
+    const workspaceLoader = vi.spyOn(externalAuthWorkspace, 'loadExternalAuthWorkspace').mockResolvedValue(workspace)
+    const contextLoader = vi.spyOn(externalAuthContext, 'loadExternalAuthSyncContext').mockResolvedValue(context)
+    const poller = vi.spyOn(externalAuthService, 'pollExternalAuthTest').mockImplementation(async () => {
+      expect(ux.stderr).toHaveBeenCalledWith(`Open this OAuth authorization URL: ${authorizationUrl}`)
+      return { authenticated: true }
+    })
+
+    try {
+      const result = await runCommand(AppExternalAuthTest, ['--directory', configDir, '--no-browser', '--json'])
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stderr).toBe(`Open this OAuth authorization URL: ${authorizationUrl}`)
+      expect(JSON.parse(result.stdout)).toEqual({
+        type: 'oauth2',
+        authorizationUrl,
+        result: { authenticated: true }
+      })
+      expect(poller).toHaveBeenCalledWith(client, 'app-1', '33e23578-7015-4afb-b524-d3440ed5379e')
+    } finally {
+      poller.mockRestore()
+      contextLoader.mockRestore()
+      workspaceLoader.mockRestore()
+    }
+  })
+
   it('requires explicit non-interactive input before authentication or mutation', async () => {
     const key = await runCommand(AppKeysCreate, [])
     expect(key.stderr).toMatch(/pass the key name.*non-interactively/i)
@@ -727,6 +927,7 @@ describe('public command contracts', () => {
         versionId: 'version-2',
         changed: true,
         scopes: ['contacts.readonly'],
+        optionalScopes: [],
         notes: ['Changes were saved to a new draft version (version-2) — selection updated to follow it.']
       })
       await expect(getSelectedApp(configDir, 'default')).resolves.toMatchObject({ versionId: 'version-2' })

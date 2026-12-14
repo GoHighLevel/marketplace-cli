@@ -7,8 +7,11 @@ import { normalizeVariadicArgs } from '../../../lib/shared/arguments.js'
 import {
   type AuthSettingsChanges,
   buildAuthSettingsBody,
+  configuredOAuthScopes,
   requireAuthPrereqs,
-  scopeCatalogEntries
+  scopeCatalogEntries,
+  updateOAuthScopes,
+  validateOAuthScopeNames
 } from '../../../lib/auth/settings.js'
 import { followVersionChangeNotes, loadAppContext, versionResult } from '../../../lib/app/section-context.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
@@ -17,11 +20,13 @@ import { validateHttpUrl } from '../../../lib/shared/validation.js'
 const SENSITIVE_SCOPES = ['users.write', 'locations.write']
 
 export default class AppScopesAdd extends GhlCommand {
-  static description = 'Add OAuth scopes to the selected app'
+  static description = 'Add or classify required and optional OAuth scopes on the selected draft'
 
   static examples = [
     '<%= config.bin %> app scopes add',
     '<%= config.bin %> app scopes add contacts.readonly locations.readonly',
+    '<%= config.bin %> app scopes add contacts.readonly --optional',
+    '<%= config.bin %> app scopes add contacts.readonly --required',
     '<%= config.bin %> app scopes add contacts.readonly --redirect https://acme.com/oauth/callback'
   ]
 
@@ -31,6 +36,14 @@ export default class AppScopesAdd extends GhlCommand {
 
   static flags = {
     app: Flags.string({ description: 'App id (defaults to the selected app)' }),
+    optional: Flags.boolean({
+      description: 'Mark these scopes optional (installers may deselect them)',
+      exclusive: ['required']
+    }),
+    required: Flags.boolean({
+      description: 'Mark these scopes required, including previously optional scopes',
+      exclusive: ['optional']
+    }),
     redirect: Flags.string({
       description: 'Redirect URI to add in the same save (required for the first auth setup)'
     }),
@@ -44,6 +57,7 @@ export default class AppScopesAdd extends GhlCommand {
     let scopes: string[]
     try {
       scopes = normalizeVariadicArgs(argv as string[], 'scope')
+      validateOAuthScopeNames(scopes)
     } catch (error) {
       this.error(errorMessage(error, 'Invalid scope arguments'))
     }
@@ -54,10 +68,17 @@ export default class AppScopesAdd extends GhlCommand {
     const context = await loadAppContext(flags.app, json)
     const catalog = scopeCatalogEntries(await context.client.getScopesCatalog(), context.version.userTypes ?? [])
     const availableScopes = new Set(catalog.map(entry => entry.scope))
-    const current = context.version.allowedScopes ?? []
+    const current = configuredOAuthScopes(context.version)
+    const mode = flags.optional ? 'optional' : flags.required ? 'required' : undefined
 
     if (scopes.length === 0) {
-      const selected = new Set(current)
+      const selected = new Set(
+        mode === 'optional'
+          ? (context.version.optionalScopes ?? [])
+          : mode === 'required'
+            ? (context.version.allowedScopes ?? [])
+            : current
+      )
       const addable = catalog.filter(entry => !selected.has(entry.scope))
       if (addable.length === 0) this.error('Every available scope is already added.')
       scopes = await checkboxSearch({
@@ -76,8 +97,12 @@ export default class AppScopesAdd extends GhlCommand {
     if (unknownScopes.length > 0) {
       this.error(`Unknown marketplace OAuth scope(s): ${unknownScopes.join(', ')}.`)
     }
-    const next = [...new Set([...current, ...scopes])]
-    const sensitive = scopes.filter(scope => SENSITIVE_SCOPES.includes(scope) && !current.includes(scope))
+    const next = updateOAuthScopes(context.version, scopes, mode)
+    const sensitive = scopes.filter(
+      scope =>
+        SENSITIVE_SCOPES.includes(scope) &&
+        (!current.includes(scope) || (mode === 'required' && context.version.optionalScopes?.includes(scope)))
+    )
     if (sensitive.length > 0 && !flags.force) {
       if (!interactive) {
         this.error(`Sensitive scope(s) ${sensitive.join(', ')} require confirmation; pass --force non-interactively.`)
@@ -99,13 +124,20 @@ export default class AppScopesAdd extends GhlCommand {
       })
     }
 
-    const changes: AuthSettingsChanges = { scopes: next }
+    const changes: AuthSettingsChanges = { ...next }
     if (redirect) {
       changes.redirectUris = [...new Set([...(context.version.redirectUris ?? []), redirect])]
     }
-    if (next.length === current.length && !redirect) {
+    const unchanged =
+      next.scopes.length === (context.version.allowedScopes ?? []).length &&
+      next.optionalScopes.length === (context.version.optionalScopes ?? []).length
+    if (unchanged && !redirect) {
       if (json) {
-        return versionResult(context, { changed: false, scopes: current })
+        return versionResult(context, {
+          changed: false,
+          scopes: context.version.allowedScopes ?? [],
+          optionalScopes: context.version.optionalScopes ?? []
+        })
       }
       this.log('All given scopes are already selected.')
       return
@@ -118,13 +150,13 @@ export default class AppScopesAdd extends GhlCommand {
       () => context.client.updateAuthSettings(context.selected.appId, context.selected.versionId, body),
       { quiet: json }
     )
-    if (!json) this.log(`Scopes updated (${next.length} total).`)
+    if (!json) this.log(`Scopes updated (${next.scopes.length} required, ${next.optionalScopes.length} optional).`)
     const notes = await followVersionChangeNotes(context, result)
     if (!json) {
       for (const note of notes) this.log(note)
       return
     }
     const redirectUris = changes.redirectUris ? { redirectUris: changes.redirectUris } : {}
-    return versionResult(context, { changed: true, scopes: next, ...redirectUris }, notes)
+    return versionResult(context, { changed: true, ...next, ...redirectUris }, notes)
   }
 }

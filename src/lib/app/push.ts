@@ -72,7 +72,7 @@ export async function executeAppSyncPlan(
   const appliedSections: AppSyncPlan['sections'] = []
   let activeSection: AppSyncPlan['sections'][number] | undefined
   const requiresDraftAuth = plan.localChanges.some(change =>
-    ['oauth.allowedScopes', 'oauth.redirectUris'].includes(change.path)
+    ['oauth.allowedScopes', 'oauth.optionalScopes', 'oauth.redirectUris'].includes(change.path)
   )
 
   try {

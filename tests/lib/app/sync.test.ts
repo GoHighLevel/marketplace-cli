@@ -14,6 +14,20 @@ function stateFor(files = completeAppFiles()): WorkspaceState {
 }
 
 describe('createAppSyncPlan', () => {
+  it('tracks optional scope moves and ignores omitted empty lists in old workspaces', () => {
+    const baseline = completeAppFiles({ allowedScopes: ['contacts.readonly', 'workflows.readonly'] })
+    delete baseline.app.oauth.optionalScopes
+    const remote = cloneAppFiles(baseline)
+    remote.app.oauth.optionalScopes = []
+    expect(createAppSyncPlan(baseline, stateFor(baseline), remote).remoteChanges).toEqual([])
+    const local = cloneAppFiles(baseline)
+    local.app.oauth.allowedScopes = ['workflows.readonly']
+    local.app.oauth.optionalScopes = ['contacts.readonly']
+    const plan = createAppSyncPlan(local, stateFor(baseline), remote)
+    expect(plan.localChanges.map(change => change.path)).toEqual(['oauth.allowedScopes', 'oauth.optionalScopes'])
+    expect(plan.sections).toEqual(['authSettings'])
+    expect(validateSyncPlan(plan, completeAppVersion()).errors).toEqual([])
+  })
   it('maps only locally changed fields to their owning API sections', () => {
     const baseline = completeAppFiles()
     const local = cloneAppFiles(baseline)
@@ -262,6 +276,19 @@ describe('local app validation', () => {
     const validation = validateLocalAppWorkspace(local, stateFor(baseline))
 
     expect(validation.errors).toEqual([expect.stringMatching(/live version.*ghl app draft/i)])
+    local.app.oauth.allowedScopes = baseline.app.oauth.allowedScopes
+    local.app.oauth.optionalScopes = ['locations.readonly']
+    expect(validateLocalAppWorkspace(local, stateFor(baseline)).errors).toEqual([
+      expect.stringMatching(/live version.*ghl app draft/i)
+    ])
+  })
+
+  it('rejects overlapping required and optional scopes even without an auth mutation', () => {
+    const files = completeAppFiles()
+    files.app.oauth.optionalScopes = files.app.oauth.allowedScopes
+    expect(validateLocalAppWorkspace(files, stateFor(files)).errors).toEqual([
+      expect.stringMatching(/duplicate scopes/i)
+    ])
   })
 
   it('validates the final merged payload after non-overlapping UI changes', () => {

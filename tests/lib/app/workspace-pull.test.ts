@@ -11,6 +11,7 @@ import {
   writeConversationProvidersWorkspace,
   writeLocalConversationProviders
 } from '../../../src/lib/conversations-providers/workspace.js'
+import { buildExternalAuthManifest } from '../../../src/lib/external-auth/manifest.js'
 import { createEmptyWorkflowActionsManifest } from '../../../src/lib/workflows/actions/manifest.js'
 import { createEmptyWorkflowTriggersManifest } from '../../../src/lib/workflows/triggers/manifest.js'
 import { completeAppVersion } from '../../helpers/app-files.js'
@@ -38,7 +39,17 @@ function snapshot(providers: ConversationProvider[]): PullSnapshot {
       subscriptions: emptyBillingSubscriptionManifest('app-1'),
       usage: emptyBillingUsageManifest('app-1')
     },
-    conversationProviders: providers
+    conversationProviders: providers,
+    externalAuth: {
+      raw: { hasExternalAuth: false },
+      manifest: buildExternalAuthManifest('app-1', 'version-1', { hasExternalAuth: false })
+    },
+    externalAuthLocks: {
+      hasWhoAmIApiDisableLocked: false,
+      multiAuthEnabledDisableLocked: false,
+      authTypeLocked: false,
+      oauth2TypeLocked: false
+    }
   }
 }
 

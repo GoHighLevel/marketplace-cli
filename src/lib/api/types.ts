@@ -100,6 +100,7 @@ export interface AppVersion {
   subAccountPreviewVideoUrl?: string
   supportConfig?: SupportConfig
   allowedScopes?: string[]
+  optionalScopes?: string[]
   redirectUris?: string[]
   clientKeys?: Array<{ id?: string; name?: string; deleted?: boolean; isDefault?: boolean; default?: boolean }>
   defaults?: { clientKey?: string; redirectUrl?: string }

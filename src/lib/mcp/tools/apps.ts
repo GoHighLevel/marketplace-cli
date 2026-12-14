@@ -191,12 +191,14 @@ function pulledText(directory: string, snapshot: PullSnapshot): string {
     [billing.subscriptions.plans.length + billing.usage.meters.length, 'billing plan(s) and meter(s)']
   ] as const
   const contents = counts.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`)
+  const { manifest: externalAuth } = snapshot.externalAuth
+  if (externalAuth.enabled) contents.push(`external auth (${externalAuth.type === 'oauth2' ? 'OAuth 2' : 'Basic'})`)
   const others = snapshot.versions.filter(item => item._id !== version._id)
   return [
     `Pulled "${oneLine(pulledSelection(snapshot).name, 100)}" ${versionLabel(version)} (appId ${oneLine(snapshot.selected.appId, 128)}, versionId ${oneLine(version._id, 128)}) into ${directory}.`,
     contents.length > 0
       ? `Contains ${contents.join(', ')}.`
-      : 'No workflow actions, triggers, conversation providers, or billing plans yet.',
+      : 'No workflow actions, triggers, conversation providers, billing plans, or external auth yet.',
     ...(others.length > 0
       ? [
           `Other versions: ${others.map(item => `${versionLabel(item)} (${oneLine(item._id, 128)})`).join('; ')}. Pass version to pull one instead.`
@@ -262,7 +264,7 @@ export function appsToolset(config: CliConfig): Toolset {
         name: 'get-app',
         title: 'Show an app from the developer portal',
         description:
-          'One app version as the portal has it: status, all versions, OAuth scopes, redirect URIs, client key names, webhooks, billing, support, workflow actions and triggers, and for drafts the publish-readiness gaps with fixes and the next version number.',
+          'One app version as the portal has it: status, all versions, OAuth scopes, redirect URIs, client key names, webhooks, billing, support, workflow actions and triggers, external auth, and for drafts the publish-readiness gaps with fixes and the next version number.',
         input: appInput,
         annotations: READ_ONLY_PORTAL,
         run: async target => {
@@ -296,7 +298,7 @@ export function appsToolset(config: CliConfig): Toolset {
         name: 'pull-app',
         title: 'Pull an app into a local workspace',
         description:
-          'Writes an app version from the developer portal into a local workspace (app, webhooks, workflow actions and triggers, billing), creating a new folder or refreshing an existing workspace. Refuses to overwrite unpushed local changes unless forced.',
+          'Writes an app version from the portal into a local workspace (app, webhooks, workflow modules, conversation providers, billing, external auth): a new folder, or a refresh of an existing workspace. Refuses to overwrite unpushed local changes unless forced.',
         input: pullInput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
         run: async request => textResult(await pullApp(config, request))

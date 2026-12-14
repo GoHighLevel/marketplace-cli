@@ -6,6 +6,7 @@ import { appSchema } from './json-schemas/app.js'
 import { subscriptionSchema, usageBasedSchema } from './json-schemas/billing.js'
 import { conversationProviderSchema } from './json-schemas/conversation-provider.js'
 import type { JsonSchema } from './json-schemas/builders.js'
+import { externalAuthSchema } from './json-schemas/external-auth.js'
 import {
   JSON_SCHEMA_NAMES,
   JSON_SCHEMA_REFERENCES,
@@ -31,7 +32,8 @@ const JSON_SCHEMAS: Readonly<Record<JsonSchemaName, JsonSchema>> = {
   'workflow-trigger': workflowTriggerSchema,
   'conversation-provider': conversationProviderSchema,
   subscription: subscriptionSchema,
-  'usage-based': usageBasedSchema
+  'usage-based': usageBasedSchema,
+  'external-auth': externalAuthSchema
 }
 
 const Ajv = AjvModule as unknown as new (options?: Options) => AjvInstance
@@ -60,7 +62,8 @@ const JSON_SCHEMA_FILE_MATCHES: Readonly<Record<JsonSchemaName, string[]>> = {
   'workflow-trigger': ['src/modules/workflows/triggers/*.json'],
   'conversation-provider': ['src/modules/conversations-providers/*.json'],
   subscription: ['src/billing/subscription.json'],
-  'usage-based': ['src/billing/usage-based.json']
+  'usage-based': ['src/billing/usage-based.json'],
+  'external-auth': ['src/external-auth/config.json']
 }
 
 export interface JsonSchemaWorkspaceResult {

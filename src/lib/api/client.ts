@@ -3,6 +3,7 @@ import { withApps } from './resources/apps.js'
 import { withBilling } from './resources/billing.js'
 import { withCatalogs } from './resources/catalogs.js'
 import { withConversationProviders } from './resources/conversation-providers.js'
+import { withExternalAuth } from './resources/external-auth.js'
 import { withMedia } from './resources/media.js'
 import { withOAuth } from './resources/oauth.js'
 import { withSandbox } from './resources/sandbox.js'
@@ -15,7 +16,8 @@ const WithVersions = withVersions(WithApps)
 const WithMedia = withMedia(WithVersions)
 const WithCatalogs = withCatalogs(WithMedia)
 const WithOAuth = withOAuth(WithCatalogs)
-const WithWorkflowActions = withWorkflowActions(WithOAuth)
+const WithExternalAuth = withExternalAuth(WithOAuth)
+const WithWorkflowActions = withWorkflowActions(WithExternalAuth)
 const WithWorkflowTriggers = withWorkflowTriggers(WithWorkflowActions)
 const WithBilling = withBilling(WithWorkflowTriggers)
 const WithConversationProviders = withConversationProviders(WithBilling)

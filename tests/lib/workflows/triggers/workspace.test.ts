@@ -85,6 +85,16 @@ describe('workflow trigger filenames', () => {
 })
 
 describe('workflow trigger workspaces', () => {
+  it('reads prerequisites from both required and optional scope selections', async () => {
+    const directory = await workspace()
+    const appFile = path.join(directory, 'ghl-app.json')
+    const app = JSON.parse(await fs.readFile(appFile, 'utf8'))
+    app.oauth.optionalScopes = app.oauth.allowedScopes
+    app.oauth.allowedScopes = []
+    await fs.writeFile(appFile, JSON.stringify(app))
+    await writeWorkflowTriggersWorkspace(directory, manifest(), manifest())
+    expect((await loadWorkflowTriggersWorkspace(directory)).allowedScopes).toEqual(['workflows.readonly'])
+  })
   it('can omit JSON Schema artifacts and references for a plain pull', async () => {
     const directory = await workspace()
     const triggerManifest = manifest()

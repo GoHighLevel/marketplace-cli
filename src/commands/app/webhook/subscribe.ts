@@ -3,7 +3,7 @@ import { Flags } from '@oclif/core'
 import { GhlCommand } from '../../../lib/shared/command.js'
 import { errorMessage } from '../../../lib/shared/errors.js'
 import { normalizeVariadicArgs } from '../../../lib/shared/arguments.js'
-import { eventsAllowedByScopes, mergeEventSubscriptions } from '../../../lib/auth/settings.js'
+import { configuredOAuthScopes, eventsAllowedByScopes, mergeEventSubscriptions } from '../../../lib/auth/settings.js'
 import { checkboxSearch, input } from '../../../lib/shared/prompts.js'
 import { withSpinner } from '../../../lib/shared/spinner.js'
 import { validateHttpsUrl } from '../../../lib/shared/validation.js'
@@ -58,7 +58,7 @@ export default class AppWebhookSubscribe extends GhlCommand {
 
     const catalog = await context.client.getWebhooksCatalog()
     context.webhooksCatalog = catalog
-    const allowed = new Set(eventsAllowedByScopes(context.remoteFiles.app.oauth.allowedScopes, catalog))
+    const allowed = new Set(eventsAllowedByScopes(configuredOAuthScopes(context.remoteFiles.app.oauth), catalog))
 
     const current = context.remoteFiles.webhooks.subscribedEvents
 

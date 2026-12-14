@@ -35,6 +35,21 @@ function catalogClient() {
 }
 
 describe('validateDynamicAuthConfiguration', () => {
+  it('validates optional scopes and retains webhook eligibility when a scope becomes optional', async () => {
+    const plan = planWith(files => {
+      files.app.oauth.optionalScopes = files.app.oauth.allowedScopes
+      files.app.oauth.allowedScopes = []
+    })
+    const client = catalogClient()
+    await expect(validateDynamicAuthConfiguration(client, plan)).resolves.toEqual([])
+    expect(client.getScopesCatalog).toHaveBeenCalledOnce()
+    const invalid = planWith(files => {
+      files.app.oauth.optionalScopes = ['unknown.scope']
+    })
+    await expect(validateDynamicAuthConfiguration(client, invalid)).resolves.toEqual([
+      expect.stringMatching(/unknown.scope/)
+    ])
+  })
   it('does not read catalogs for URL-only auth changes', async () => {
     const plan = planWith(files => {
       files.webhooks.webhookUrl = 'https://hooks.acme.example.com/v2'

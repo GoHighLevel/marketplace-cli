@@ -10,7 +10,7 @@ describe('workflow action app prerequisites', () => {
     expect(workflowActionPrerequisiteErrors([], 0)).toEqual([])
     expect(workflowActionPrerequisiteErrors([WORKFLOW_ACTION_REQUIRED_SCOPE], 1)).toEqual([])
     expect(workflowActionPrerequisiteErrors(['contacts.readonly'], 1)).toEqual([
-      'ghl-app.json.oauth.allowedScopes must include "workflows.readonly" before workflow actions can be pushed or published.'
+      'ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "workflows.readonly" before workflow actions can be pushed or published.'
     ])
   })
 })

@@ -39,7 +39,7 @@ export function workflowTriggerPrerequisiteErrors(input: WorkflowTriggerPrerequi
   const errors: string[] = []
   if (!input.allowedScopes.includes(WORKFLOW_TRIGGER_REQUIRED_SCOPE)) {
     errors.push(
-      `ghl-app.json.oauth.allowedScopes must include "${WORKFLOW_TRIGGER_REQUIRED_SCOPE}" ` +
+      `ghl-app.json.oauth.allowedScopes or oauth.optionalScopes must include "${WORKFLOW_TRIGGER_REQUIRED_SCOPE}" ` +
         'before workflow triggers can be pushed or published.'
     )
   }

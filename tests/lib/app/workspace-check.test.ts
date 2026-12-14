@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type ApiClient } from '../../../src/lib/api/client.js'
 import { checkWorkspace, errorItems } from '../../../src/lib/app/workspace-check.js'
+import { buildExternalAuthManifest } from '../../../src/lib/external-auth/manifest.js'
+import { writeExternalAuthWorkspace } from '../../../src/lib/external-auth/workspace.js'
 import { completeAppVersion } from '../../helpers/app-files.js'
 import { appManifest, editJson, writeTestWorkspace } from '../../helpers/workspace.js'
 
@@ -12,17 +14,26 @@ const BINDING = { appId: 'app-1', versionId: 'version-1' }
 let directory: string
 
 function portal(remote = completeAppVersion()): ApiClient {
-  return { ensureTeam: vi.fn(async () => undefined), getVersion: vi.fn(async () => remote) } as unknown as ApiClient
+  return {
+    ensureTeam: vi.fn(async () => undefined),
+    getVersion: vi.fn(async () => remote),
+    getExternalAuthConfig: vi.fn(async () => ({
+      hasExternalAuth: false,
+      externalAuthConfig: { capabilityLocks: { authTypeLocked: false } }
+    }))
+  } as unknown as ApiClient
 }
 
 async function onlyApp(): Promise<void> {
   await fs.rm(path.join(directory, 'src', 'modules'), { recursive: true, force: true })
   await fs.rm(path.join(directory, 'src', 'billing'), { recursive: true, force: true })
+  await fs.rm(path.join(directory, 'src', 'external-auth'), { recursive: true, force: true })
   for (const state of [
     'workflow-actions-state.json',
     'workflow-triggers-state.json',
     'conversations-providers-state.json',
-    'billing-state.json'
+    'billing-state.json',
+    'external-auth-state.json'
   ]) {
     await fs.rm(path.join(directory, '.ghl', state), { force: true })
   }
@@ -45,6 +56,7 @@ describe('checkWorkspace offline', () => {
       ['triggers', 0, [], []],
       ['conversationProviders', 0, [], []],
       ['billing', 0, [], []],
+      ['externalAuth', undefined, [], []],
       ['app', undefined, [], []]
     ])
   })
@@ -114,6 +126,7 @@ describe('checkWorkspace conversation providers', () => {
       'triggers',
       'conversationProviders',
       'billing',
+      'externalAuth',
       'app'
     ])
     expect(compared.modules[2]).toMatchObject({
@@ -202,5 +215,103 @@ describe('errorItems', () => {
       'b is too long'
     ])
     expect(errorItems(new Error('Workspace state is missing.'))).toEqual(['Workspace state is missing.'])
+  })
+})
+
+describe('checkWorkspace external auth', () => {
+  const REMOTE = {
+    hasExternalAuth: true,
+    updateAllRefreshTokens: false,
+    externalAuthConfig: {
+      type: 'basic' as const,
+      fields: [
+        {
+          key: 'apiKey',
+          label: 'API key',
+          required: true,
+          type: 'password' as const,
+          helpText: '',
+          defaultValue: '',
+          toBeShownForAgencyInstallation: true
+        }
+      ],
+      requestConfig: {
+        url: 'https://api.example.com/v1/me',
+        method: 'GET' as const,
+        urlParams: [],
+        headers: [{ key: 'Authorization', value: 'Bearer {{userData.apiKey}}' }],
+        body: []
+      },
+      hasWhoAmIApi: false,
+      multiAuthEnabled: false,
+      accountInfoSameAsRequestConfig: true,
+      capabilityLocks: { authTypeLocked: false }
+    }
+  }
+  const LOCKS = {
+    hasWhoAmIApiDisableLocked: false,
+    multiAuthEnabledDisableLocked: false,
+    authTypeLocked: false,
+    oauth2TypeLocked: false
+  }
+
+  it('reports a local edit offline and plans the update with its change details against the portal', async () => {
+    await onlyApp()
+    const manifest = buildExternalAuthManifest('app-1', 'version-1', REMOTE)
+    const { configFile } = await writeExternalAuthWorkspace(directory, manifest, manifest, LOCKS)
+    await editJson(configFile, config => {
+      config.requestConfig.url = 'https://api.example.com/v2/me'
+    })
+
+    const offline = await checkWorkspace({ directory, ...BINDING })
+    expect(offline.modules.find(module => module.name === 'externalAuth')).toMatchObject({
+      errors: [],
+      localChanges: ['requestConfig.url'],
+      operations: []
+    })
+
+    const client = { ...portal(), getExternalAuthConfig: vi.fn(async () => REMOTE) } as unknown as ApiClient
+    const compared = await checkWorkspace({ directory, ...BINDING }, client)
+    expect(compared.modules.find(module => module.name === 'externalAuth')).toMatchObject({
+      localChanges: ['requestConfig.url'],
+      portalChanges: [],
+      conflicts: [],
+      operations: ['update-external-auth'],
+      changeDetails: ['requestConfig.url: "https://api.example.com/v1/me" -> "https://api.example.com/v2/me"']
+    })
+    expect(compared.planId).toMatch(/^[0-9a-f]{12}$/)
+  })
+
+  it('lists the environment secrets a push would send, with their destination', async () => {
+    await onlyApp()
+    const manifest = buildExternalAuthManifest('app-1', 'version-1', REMOTE)
+    const { configFile } = await writeExternalAuthWorkspace(directory, manifest, manifest, LOCKS)
+    await editJson(configFile, config => {
+      config.requestConfig.headers[0].value = '${env:ACME_TOKEN}'
+    })
+    vi.stubEnv('ACME_TOKEN', 'token-123456')
+    try {
+      const client = { ...portal(), getExternalAuthConfig: vi.fn(async () => REMOTE) } as unknown as ApiClient
+      const check = await checkWorkspace({ directory, ...BINDING }, client)
+      expect(check.modules.find(module => module.name === 'externalAuth')).toMatchObject({
+        errors: [],
+        secretTargets: [
+          'external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.example.com/v1/me'
+        ]
+      })
+      expect(check.planId).toMatch(/^[0-9a-f]{12}$/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('marks an unreadable config without claiming anything about its changes', async () => {
+    await fs.writeFile(path.join(directory, 'src', 'external-auth', 'config.json'), '{"enabled": "yes"')
+
+    const module = (await checkWorkspace({ directory, ...BINDING })).modules.find(
+      entry => entry.name === 'externalAuth'
+    )
+    expect(module).toMatchObject({ unreadable: true, localChanges: [] })
+    expect(module?.errors.length).toBeGreaterThan(0)
   })
 })
