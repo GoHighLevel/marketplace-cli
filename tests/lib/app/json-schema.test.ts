@@ -242,8 +242,8 @@ function validExternalAuthManifest(): SchemaObject {
     capabilities: { hasWhoAmIApi: false, multiAuthEnabled: false },
     oauth2: {
       externalAppName: 'Example',
-      clientId: '${env:PROVIDER_CLIENT_ID}',
-      clientSecret: '${env:PROVIDER_CLIENT_SECRET}',
+      clientId: '${env:GHL_PROVIDER_CLIENT_ID}',
+      clientSecret: '${env:GHL_PROVIDER_CLIENT_SECRET}',
       scopes: 'read write',
       pkceEnabled: false,
       authorizationUrlConfig: {

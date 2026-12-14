@@ -325,12 +325,19 @@ describe('push-workspace', () => {
             changeDetails: ['action send_sms 1.0 executionConfig.url: https://a.example.com -> https://b.example.com']
           }),
           module('triggers', { operations: ['create:contact_scored'], changeDetails: [] }),
+          module('externalAuth', {
+            operations: ['update-external-auth'],
+            changeDetails: [
+              'fields[0].label: "API key" -> "Token"',
+              'requestConfig.url: "https://api.example.com/v1/me" -> "https://evil.example.com/me"'
+            ]
+          }),
           module('billing', { operations: ['delete-plan:plan-1'] })
         ])
       )
     ).toEqual([
       'changes billing.externalBillingUrl',
-      'changes action or trigger URLs (action send_sms 1.0 executionConfig.url: https://a.example.com -> https://b.example.com)',
+      'changes action, trigger, or external-auth URLs (action send_sms 1.0 executionConfig.url: https://a.example.com -> https://b.example.com; requestConfig.url: "https://api.example.com/v1/me" -> "https://evil.example.com/me")',
       'deletes delete:old_action, delete-plan:plan-1'
     ])
 
@@ -523,12 +530,12 @@ describe('push-workspace with external auth', () => {
     await signIn(config)
   })
 
-  it('shows each change with its values, resolves ${env:NAME} at push time, and leaves the workspace in sync', async () => {
+  it('shows each change with its values, resolves ${env:GHL_NAME} at push time, and leaves the workspace in sync', async () => {
     await editJson(configFile, config => {
       config.requestConfig.url = 'https://api.acme.example.com/v2/me'
-      config.requestConfig.headers[0].value = '${env:ACME_TOKEN}'
+      config.requestConfig.headers[0].value = '${env:GHL_ACME_TOKEN}'
     })
-    vi.stubEnv('ACME_TOKEN', 'token-123456')
+    vi.stubEnv('GHL_ACME_TOKEN', 'token-123456')
     const user: ConfirmingUser = { answer: 'accept', questions: [] }
     await client.close()
     client = await connectClient(createMcpServer({ version: '1.0.0', toolsets: [workspaceToolset(config)] }), user)
@@ -536,7 +543,7 @@ describe('push-workspace with external auth', () => {
 
     const checked = await check({})
     expect(checked).toContain(
-      'External authentication: valid; local changes: requestConfig.headers, requestConfig.url; no portal changes; push: update-external-auth; sends secrets to new destinations (the user must approve): external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.acme.example.com/v2/me.'
+      'External authentication: valid; local changes: requestConfig.headers, requestConfig.url; no portal changes; push: update-external-auth; sends secrets to new destinations (the user must approve): external auth requestConfig.headers[0].value (env GHL_ACME_TOKEN) -> https://api.acme.example.com/v2/me.'
     )
     expect(textOf(await push({ planId: planIdOf(checked) }))).toBe(
       [
@@ -546,7 +553,7 @@ describe('push-workspace with external auth', () => {
       ].join('\n')
     )
     expect(user.questions[0]).toContain(
-      'External authentication: update-external-auth\n  requestConfig.headers: [{"key":"Authorization","value":"Bearer {{userData.apiKey}}"}] -> [{"key":"Authorization","value":"${env:ACME_TOKEN}"}]\n  requestConfig.url: "https://api.acme.example.com/me" -> "https://api.acme.example.com/v2/me"\nSecrets sent to new destinations:\n- external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.acme.example.com/v2/me'
+      'External authentication: update-external-auth\n  requestConfig.headers: [{"key":"Authorization","value":"Bearer {{userData.apiKey}}"}] -> [{"key":"Authorization","value":"${env:GHL_ACME_TOKEN}"}]\n  requestConfig.url: "https://api.acme.example.com/me" -> "https://api.acme.example.com/v2/me"\nSecrets sent to new destinations:\n- external auth requestConfig.headers[0].value (env GHL_ACME_TOKEN) -> https://api.acme.example.com/v2/me'
     )
     expect(user.questions[0]).not.toContain('token-123456')
     const [, init] = fetch.mock.calls.find(([, options]) => options?.method === 'PUT') ?? []

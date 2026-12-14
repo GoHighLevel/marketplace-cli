@@ -33,6 +33,7 @@ import { absolutePath } from '../inputs.js'
 import { portalClient, whenLoggedIn } from '../portal.js'
 import { oneLine, untrusted, untrustedNote } from '../text.js'
 import { defineTool, textResult, type ToolContext, type Toolset } from '../tool.js'
+import { isExternalAuthUrlChange } from '../../external-auth/sync.js'
 
 const MODULE_LABELS: Readonly<Record<WorkspaceModuleName, string>> = {
   actions: 'Workflow actions',
@@ -241,11 +242,14 @@ function providerOperations(check: WorkspaceCheck): string[] {
   return check.modules.filter(module => module.name === 'conversationProviders').flatMap(module => module.operations)
 }
 
-/* An action or trigger URL change sends workflow data somewhere new. */
+/* An action, trigger, or external-auth request URL change sends workflow
+   data or installer credentials somewhere new. */
 function moduleUrlChanges(check: WorkspaceCheck): string[] {
-  return check.modules
-    .filter(module => module.name === 'actions' || module.name === 'triggers')
-    .flatMap(module => module.changeDetails)
+  return check.modules.flatMap(module => {
+    if (module.name === 'actions' || module.name === 'triggers') return module.changeDetails
+    if (module.name === 'externalAuth') return module.changeDetails.filter(isExternalAuthUrlChange)
+    return []
+  })
 }
 
 function deletions(check: WorkspaceCheck): string[] {
@@ -265,7 +269,7 @@ export function pushApprovalReasons(check: WorkspaceCheck): string[] {
   return [
     ...(secrets.length > 0 ? [`sends header secrets to new destinations (${list(secrets, 300, '; ')})`] : []),
     ...(sensitive.length > 0 ? [`changes ${list(sensitive, 200)}`] : []),
-    ...(urls.length > 0 ? [`changes action or trigger URLs (${list(urls, 300, '; ')})`] : []),
+    ...(urls.length > 0 ? [`changes action, trigger, or external-auth URLs (${list(urls, 300, '; ')})`] : []),
     ...(providers.length > 0
       ? [`changes conversation providers (${list(providers, 200)}), which installed sub-accounts use immediately`]
       : []),

@@ -55,8 +55,20 @@ function isEnvironmentSecretReference(value: string): boolean {
   return true
 }
 
+/* Only GHL_* variables resolve at push time. */
+function isResolvableEnvironmentReference(value: string): boolean {
+  return isEnvironmentSecretReference(value) && value.startsWith('${env:GHL_')
+}
+
 function isSecretReference(value: string): boolean {
-  return value === EXTERNAL_AUTH_REMOTE_REFERENCE || isEnvironmentSecretReference(value)
+  return value === EXTERNAL_AUTH_REMOTE_REFERENCE || isResolvableEnvironmentReference(value)
+}
+
+function secretReferenceError(value: string, path: string, kind: string): string {
+  if (isEnvironmentSecretReference(value)) {
+    return `${path} may only reference environment variables named GHL_* (write \${env:GHL_NAME}).`
+  }
+  return `${path} must use \${env:GHL_NAME} or \${remote}; ${kind} literals must not be committed.`
 }
 
 export function containsControlCharacter(value: string): boolean {
@@ -143,7 +155,7 @@ function validateHumanText(value: string, path: string, errors: string[]): void 
 
 function validateSecretValue(value: string, path: string, errors: string[]): void {
   if (value.length === 0 || isSecretReference(value) || parseTemplates(value).length > 0) return
-  errors.push(`${path} must use \${env:NAME} or \${remote}; secret literals must not be committed.`)
+  errors.push(secretReferenceError(value, path, 'secret'))
 }
 
 /* `${env:NAME}` reaches the portal and the configured API as a literal, so it
@@ -151,14 +163,14 @@ function validateSecretValue(value: string, path: string, errors: string[]): voi
 function validateLiteralValue(value: string, path: string, errors: string[]): void {
   if (isEnvironmentSecretReference(value)) {
     errors.push(
-      `${path} may use \${env:NAME} only under a secret-bearing key (authorization, token, secret, password, api-key); other values are stored as written.`
+      `${path} may use \${env:GHL_NAME} only under a secret-bearing key (authorization, token, secret, password, api-key); other values are stored as written.`
     )
   }
 }
 
 function validateCredentialReference(value: string, path: string, errors: string[]): void {
   if (value.length === 0 || isSecretReference(value)) return
-  errors.push(`${path} must use \${env:NAME} or \${remote}; credential literals must not be committed.`)
+  errors.push(secretReferenceError(value, path, 'credential'))
 }
 
 function isSensitiveKey(value: string): boolean {
@@ -207,7 +219,7 @@ function validateRequest(
   if (request.url.length === 0) {
     if (options.required) errors.push(`${path}.url is required.`)
   } else if (isEnvironmentSecretReference(request.url)) {
-    errors.push(`${path}.url must not use \${env:NAME}; put secret query values in urlParams.`)
+    errors.push(`${path}.url must not use \${env:GHL_NAME}; put secret query values in urlParams.`)
   } else if (request.url !== EXTERNAL_AUTH_REMOTE_REFERENCE) {
     validateTemplates(request.url, fieldKeys, errors)
     validateHumanText(request.url, `${path}.url`, errors)

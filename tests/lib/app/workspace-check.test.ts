@@ -337,16 +337,16 @@ describe('checkWorkspace external auth', () => {
     const manifest = buildExternalAuthManifest('app-1', 'version-1', REMOTE)
     const { configFile } = await writeExternalAuthWorkspace(directory, manifest, manifest, LOCKS)
     await editJson(configFile, config => {
-      config.requestConfig.headers[0].value = '${env:ACME_TOKEN}'
+      config.requestConfig.headers[0].value = '${env:GHL_ACME_TOKEN}'
     })
-    vi.stubEnv('ACME_TOKEN', 'token-123456')
+    vi.stubEnv('GHL_ACME_TOKEN', 'token-123456')
     try {
       const client = { ...portal(), getExternalAuthConfig: vi.fn(async () => REMOTE) } as unknown as ApiClient
       const check = await checkWorkspace({ directory, ...BINDING }, client)
       expect(check.modules.find(module => module.name === 'externalAuth')).toMatchObject({
         errors: [],
         secretTargets: [
-          'external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.example.com/v1/me'
+          'external auth requestConfig.headers[0].value (env GHL_ACME_TOKEN) -> https://api.example.com/v1/me'
         ]
       })
       expect(check.planId).toMatch(/^[0-9a-f]{12}$/)

@@ -97,7 +97,7 @@ describe('external-auth workspace', () => {
     expect(result.stateFile).toBe(path.join(directory, EXTERNAL_AUTH_STATE_RELATIVE_PATH))
     expect((await fs.stat(result.configFile)).mode & 0o777).toBe(0o644)
     expect((await fs.stat(result.stateFile)).mode & 0o777).toBe(0o600)
-    expect(await fs.readFile(result.guideFile, 'utf8')).toMatch(/\$\{env:NAME\}.*\$\{remote\}/s)
+    expect(await fs.readFile(result.guideFile, 'utf8')).toMatch(/\$\{env:GHL_NAME\}.*\$\{remote\}/s)
     expect(JSON.parse(await fs.readFile(result.configFile, 'utf8'))).toMatchObject({
       $schema: '../../.ghl/schemas/ghl-external-auth.schema.json',
       appId: 'app-1',

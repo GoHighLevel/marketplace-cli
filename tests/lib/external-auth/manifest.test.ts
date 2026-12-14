@@ -136,15 +136,15 @@ describe('external auth manifest mapping', () => {
 
   it('resolves environment and remote references into the flattened backend payload', () => {
     const manifest = buildExternalAuthManifest('app-1', 'version-1', oauthResponse())
-    manifest.oauth2!.clientId = '${env:PROVIDER_CLIENT_ID}'
-    manifest.oauth2!.clientSecret = '${env:PROVIDER_CLIENT_SECRET}'
+    manifest.oauth2!.clientId = '${env:GHL_PROVIDER_CLIENT_ID}'
+    manifest.oauth2!.clientSecret = '${env:GHL_PROVIDER_CLIENT_SECRET}'
     manifest.fields[1].defaultValue = '${remote}'
-    manifest.requestConfig.headers[0].value = '${env:PROVIDER_AUTH_HEADER}'
+    manifest.requestConfig.headers[0].value = '${env:GHL_PROVIDER_AUTH_HEADER}'
 
     const body = prepareExternalAuthUpdateBody(manifest, oauthResponse(), {
-      PROVIDER_CLIENT_ID: 'replacement-client-id',
-      PROVIDER_CLIENT_SECRET: 'replacement-secret',
-      PROVIDER_AUTH_HEADER: 'Bearer replacement-token'
+      GHL_PROVIDER_CLIENT_ID: 'replacement-client-id',
+      GHL_PROVIDER_CLIENT_SECRET: 'replacement-secret',
+      GHL_PROVIDER_AUTH_HEADER: 'Bearer replacement-token'
     })
 
     expect(body).toMatchObject({
@@ -166,8 +166,8 @@ describe('external auth manifest mapping', () => {
     expect(body.accessTokenConfig.body[0].value).toBe('nested-secret')
     expect(body).not.toHaveProperty('capabilities')
     expect(body).not.toHaveProperty('allowManualMultiAuth')
-    expect(manifest.oauth2!.clientId).toBe('${env:PROVIDER_CLIENT_ID}')
-    expect(manifest.oauth2!.clientSecret).toBe('${env:PROVIDER_CLIENT_SECRET}')
+    expect(manifest.oauth2!.clientId).toBe('${env:GHL_PROVIDER_CLIENT_ID}')
+    expect(manifest.oauth2!.clientSecret).toBe('${env:GHL_PROVIDER_CLIENT_SECRET}')
   })
 
   it('maps Basic auth identity configuration and omits OAuth-only fields', () => {
@@ -248,7 +248,7 @@ describe('external auth manifest mapping', () => {
 
   it('fails closed when a secret reference cannot be resolved', () => {
     const manifest = buildExternalAuthManifest('app-1', 'version-1', oauthResponse())
-    manifest.oauth2!.clientSecret = '${env:MISSING_SECRET}'
+    manifest.oauth2!.clientSecret = '${env:GHL_MISSING_SECRET}'
     expect(() => prepareExternalAuthUpdateBody(manifest, oauthResponse(), {})).toThrow(/MISSING_SECRET/)
 
     manifest.oauth2!.clientSecret = '${remote}'

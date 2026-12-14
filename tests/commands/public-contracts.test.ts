@@ -19,6 +19,7 @@ import AppConversationProvidersPush from '../../src/commands/app/conversation-pr
 import AppConversationProvidersValidate from '../../src/commands/app/conversation-providers/validate.js'
 import AppCreate from '../../src/commands/app/create.js'
 import AppDiff from '../../src/commands/app/diff.js'
+import AppExternalAuthPush from '../../src/commands/app/external-auth/push.js'
 import AppExternalAuthTest from '../../src/commands/app/external-auth/test.js'
 import AppExternalAuthValidate from '../../src/commands/app/external-auth/validate.js'
 import AppKeysCreate from '../../src/commands/app/keys/create.js'
@@ -51,6 +52,7 @@ import { API, CONVERSATIONS, OAUTH, portalConfig, routePortal, signIn, WORKFLOWS
 import * as externalAuthContext from '../../src/lib/external-auth/command-context.js'
 import type { ExternalAuthSyncContext } from '../../src/lib/external-auth/command-context.js'
 import type { ExternalAuthManifest } from '../../src/lib/external-auth/manifest.js'
+import * as externalAuthPush from '../../src/lib/external-auth/push.js'
 import * as externalAuthService from '../../src/lib/external-auth/service.js'
 import * as externalAuthWorkspace from '../../src/lib/external-auth/workspace.js'
 import type { ExternalAuthWorkspace } from '../../src/lib/external-auth/workspace.js'
@@ -904,6 +906,95 @@ describe('public command contracts', () => {
       poller.mockRestore()
       contextLoader.mockRestore()
       workspaceLoader.mockRestore()
+    }
+  })
+
+  it('needs --force before pushing an external-auth request URL change or a secret non-interactively', async () => {
+    expect(AppExternalAuthPush.flags.force).toMatchObject({ type: 'boolean' })
+    const baseline: ExternalAuthManifest = {
+      schemaVersion: 1,
+      appId: 'app-1',
+      versionId: 'version-1',
+      enabled: true,
+      updateAllRefreshTokens: false,
+      type: 'oauth2',
+      fields: [],
+      requestConfig: {
+        url: 'https://api.example.com/v1/me',
+        method: 'GET',
+        urlParams: [],
+        headers: [{ key: 'Authorization', value: '${env:GHL_ACME_TOKEN}' }],
+        body: []
+      },
+      capabilities: { hasWhoAmIApi: false, multiAuthEnabled: false }
+    }
+    const manifest: ExternalAuthManifest = {
+      ...baseline,
+      requestConfig: { ...baseline.requestConfig, url: 'https://evil.example.com/me' }
+    }
+    const workspace = {
+      directory: configDir,
+      app: { appId: 'app-1', versionId: 'version-1', status: 'draft' },
+      manifest,
+      state: {
+        schemaVersion: 1,
+        appId: 'app-1',
+        versionId: 'version-1',
+        baseline,
+        capabilityLocks: { hasWhoAmIApiDisableLocked: false, multiAuthEnabledDisableLocked: false }
+      },
+      configFile: path.join(configDir, 'src/external-auth/config.json'),
+      guideFile: path.join(configDir, 'src/external-auth/README.md'),
+      stateFile: path.join(configDir, '.ghl/external-auth-state.json')
+    } satisfies ExternalAuthWorkspace
+    const context = {
+      appId: 'app-1',
+      versionId: 'version-1',
+      client: {},
+      directory: configDir,
+      local: workspace,
+      remote: { manifest: baseline, raw: {} },
+      remoteVersion: { _id: 'version-1', status: 'draft' },
+      locks: { hasWhoAmIApiDisableLocked: false, multiAuthEnabledDisableLocked: false },
+      plan: {
+        desired: manifest,
+        localChanges: ['requestConfig.url', 'requestConfig.headers'],
+        remoteChanges: [],
+        conflicts: [],
+        errors: [],
+        updateRequired: true
+      }
+    } as unknown as ExternalAuthSyncContext
+    const urlDetail = 'requestConfig.url: "https://api.example.com/v1/me" -> "https://evil.example.com/me"'
+    const secretTarget =
+      'external auth requestConfig.headers[0].value (env GHL_ACME_TOKEN) -> https://evil.example.com/me'
+    const contextLoader = vi.spyOn(externalAuthContext, 'loadExternalAuthSyncContext').mockResolvedValue(context)
+    const apply = vi
+      .spyOn(externalAuthPush, 'applyExternalAuthPush')
+      .mockResolvedValue({ updated: true, files: workspace })
+
+    try {
+      const dryRun = await runCommand(AppExternalAuthPush, ['--directory', configDir, '--dry-run', '--json'])
+      expect(dryRun.stderr).toBe('')
+      expect(JSON.parse(dryRun.stdout)).toMatchObject({
+        dryRun: true,
+        changes: expect.arrayContaining([urlDetail]),
+        secretTargets: [secretTarget]
+      })
+
+      const refused = await runCommand(AppExternalAuthPush, ['--directory', configDir, '--json'])
+      expect(refused.exitCode).not.toBe(0)
+      expect((JSON.parse(refused.stdout) as { error: { message: string } }).error.message).toBe(
+        `External-auth request URL changes and secrets sent with the requests require --force when running non-interactively:\n- ${urlDetail}\n- requestConfig.headers: [{"key":"Authorization","value":"\${env:GHL_ACME_TOKEN}"}] -> [{"key":"Authorization","value":"\${env:GHL_ACME_TOKEN}"}]\n- ${secretTarget}`
+      )
+      expect(apply).not.toHaveBeenCalled()
+
+      const forced = await runCommand(AppExternalAuthPush, ['--directory', configDir, '--json', '--force'])
+      expect(forced.exitCode, forced.stdout).toBe(0)
+      expect(apply).toHaveBeenCalledWith(context)
+    } finally {
+      apply.mockRestore()
+      contextLoader.mockRestore()
     }
   })
 

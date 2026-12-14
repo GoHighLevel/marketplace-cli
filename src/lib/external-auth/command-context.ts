@@ -68,7 +68,7 @@ export function validateLocalExternalAuth(workspace: ExternalAuthWorkspace): str
   ]
 }
 
-/* The push body is prepared once here and discarded, so an unset `${env:NAME}`
+/* The push body is prepared once here and discarded, so an unset `${env:GHL_NAME}`
    or a missing `${remote}` value stops the plan before anything is approved
    or sent. */
 function pushPreparationErrors(plan: ExternalAuthSyncPlan, remote: ExternalAuthSnapshot): string[] {

@@ -160,7 +160,10 @@ export interface ExternalAuthUpdateBody {
 }
 
 export const EXTERNAL_AUTH_REMOTE_REFERENCE = '${remote}'
-export const EXTERNAL_AUTH_ENV_REFERENCE = /^\$\{env:([A-Z_][A-Z0-9_]*)\}$/
+/* Only GHL_* variables resolve, so a config file cannot name arbitrary secrets
+   of the machine that pushes it. */
+export const EXTERNAL_AUTH_ENV_REFERENCE = /^\$\{env:(GHL_[A-Z0-9_]+)\}$/
+export const EXTERNAL_AUTH_ENV_REFERENCE_SYNTAX = '${env:GHL_VARIABLE_NAME}'
 
 const SENSITIVE_KEY_PARTS = [
   'authorization',
@@ -438,7 +441,10 @@ function remoteReference(value: string, remoteValue: unknown, path: string, envi
     return remoteValue
   }
   const variable = EXTERNAL_AUTH_ENV_REFERENCE.exec(value)?.[1]
-  if (!variable) return value
+  if (!variable) {
+    if (value.startsWith('${env:')) throw new Error(`${path} may only reference environment variables named GHL_*.`)
+    return value
+  }
   const resolved = environment[variable]
   if (!resolved) {
     throw new Error(
