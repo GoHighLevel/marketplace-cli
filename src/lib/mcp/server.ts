@@ -14,6 +14,7 @@ import { accountToolset } from './tools/account.js'
 import { appsToolset } from './tools/apps.js'
 import { docsToolset } from './tools/docs.js'
 import { externalAuthToolset } from './tools/external-auth.js'
+import { migrationToolset } from './tools/migration.js'
 import { releaseToolset } from './tools/release.js'
 import { settingsToolset } from './tools/settings.js'
 import { workspaceToolset } from './tools/workspace.js'
@@ -51,6 +52,7 @@ export function createMarketplaceMcpServer(config: CliConfig): McpServer {
     version: CLI_VERSION,
     toolsets: [
       docsToolset(docs),
+      migrationToolset(docs),
       accountToolset(config),
       appsToolset(config),
       workspaceToolset(config),

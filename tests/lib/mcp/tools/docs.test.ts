@@ -58,6 +58,23 @@ describe('docs toolset', () => {
     expect(textOf(result)).toBe(`1. Get Contact (GET /contacts/{contactId})\n${DOCS}/ghl/contacts/get-contact.md`)
   })
 
+  it('both docs tools accept an older API version', async () => {
+    const found = await client.callTool({
+      name: 'search-docs',
+      arguments: { query: 'PUT /contacts/{contactId}', limit: 1, kind: 'api', version: 'v3' }
+    })
+    expect(textOf(found)).toContain(`${DOCS}/v3/ghl/contacts/update-contact.md`)
+
+    const latest = await client.callTool({ name: 'fetch-doc', arguments: { pages: ['PUT /contacts/{contactId}'] } })
+    expect(textOf(latest)).toContain('Not in v4, the latest version; this is the v3 reference.')
+
+    const invalid = await client.callTool({
+      name: 'fetch-doc',
+      arguments: { pages: ['/contacts/'], version: 'latest' }
+    })
+    expect(invalid.isError).toBe(true)
+  })
+
   it('search-docs explains an empty result and validates its arguments', async () => {
     const empty = await client.callTool({ name: 'search-docs', arguments: { query: 'zzzz qqqq' } })
     expect(textOf(empty)).toMatch(/^No documentation matched "zzzz qqqq"\./)

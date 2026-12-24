@@ -15,7 +15,7 @@ describe('parseApiIndex', () => {
       section: 'contacts',
       method: 'GET',
       path: '/contacts/{contactId}',
-      reference: `${DOCS}/llms/v3/contacts.md`,
+      reference: `${DOCS}/llms/v4/contacts.md`,
       text: 'Get Contact'
     })
     expect(entries.find(entry => entry.title === 'Get Calendar Events')).toEqual(

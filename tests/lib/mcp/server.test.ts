@@ -46,6 +46,7 @@ describe('MCP server', () => {
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
       ['search-docs', true],
       ['fetch-doc', true],
+      ['plan-api-migration', true],
       ['get-account', true],
       ['switch-account', false],
       ['manage-sandbox', false],
