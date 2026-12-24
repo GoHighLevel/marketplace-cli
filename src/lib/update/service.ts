@@ -1,6 +1,14 @@
 import { spawn } from 'node:child_process'
+import os from 'node:os'
+
+import { findExecutable, quoteForWindowsShell } from '../shared/executable.js'
+import { validateRegistry } from '../mcp/launch.js'
 
 export const MARKETPLACE_CLI_LATEST = '@gohighlevel/marketplace-cli@latest'
+/* Pinned so a project .npmrc or user config cannot point the update elsewhere. */
+export const NPM_REGISTRY = 'https://registry.npmjs.org/'
+/* The package managers whose global install takes a --registry argument. */
+export const REGISTRY_PACKAGE_MANAGERS: readonly PackageManager[] = ['npm', 'pnpm', 'yarn']
 
 export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun', 'volta'] as const
 
@@ -13,6 +21,13 @@ export interface UpdateInvocation {
      without a shell (CVE-2024-27980). Every argument is a fixed constant, so
      nothing user-controlled reaches the shell. */
   shell: boolean
+}
+
+export interface RunUpdateOptions {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+  /* The working directory of the package manager; never the project. */
+  homeDirectory?: string
 }
 
 const INSTALL_PATH_MARKERS: ReadonlyArray<readonly [marker: string, packageManager: PackageManager]> = [
@@ -48,11 +63,26 @@ export function detectPackageManager(
   return packageManagerFromUserAgent(userAgent) ?? 'npm'
 }
 
-export function buildUpdateInvocation(packageManager: PackageManager, platform = process.platform): UpdateInvocation {
+/* The registry argument reaches cmd.exe unquoted on Windows, so a mirror is
+   limited to the characters a registry URL needs: a host, a port, and a path. */
+export function validateUpdateRegistry(value: string): string {
+  const registry = validateRegistry(value)
+  if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9._~/-]*)?$/.test(registry)) {
+    throw new Error(`--registry must be a plain https URL with only a host, port, and path, got "${value}".`)
+  }
+  return registry
+}
+
+export function buildUpdateInvocation(
+  packageManager: PackageManager,
+  platform = process.platform,
+  registry = NPM_REGISTRY
+): UpdateInvocation {
+  const registryArg = `--registry=${registry}`
   const argsByManager: Record<PackageManager, string[]> = {
-    npm: ['install', '--global', MARKETPLACE_CLI_LATEST],
-    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST],
-    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST],
+    npm: ['install', '--global', MARKETPLACE_CLI_LATEST, registryArg],
+    pnpm: ['add', '--global', MARKETPLACE_CLI_LATEST, registryArg],
+    yarn: ['global', 'add', MARKETPLACE_CLI_LATEST, registryArg],
     bun: ['add', '--global', MARKETPLACE_CLI_LATEST],
     volta: ['install', MARKETPLACE_CLI_LATEST]
   }
@@ -63,9 +93,31 @@ export function formatUpdateInvocation(invocation: UpdateInvocation): string {
   return [invocation.command, ...invocation.args].join(' ')
 }
 
-export async function runUpdateInvocation(invocation: UpdateInvocation, silent: boolean): Promise<void> {
+/* cmd.exe looks in the working directory before PATH, so on Windows the
+   shim is resolved from PATH here and spawned by its absolute path; other
+   platforms spawn without a shell, which searches PATH only. */
+export async function resolveUpdateCommand(
+  command: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv = process.env,
+  locate: typeof findExecutable = findExecutable
+): Promise<string> {
+  if (platform !== 'win32') return command
+  const file = await locate(command, env, platform)
+  if (!file) throw new Error(`Package manager "${command}" was not found on PATH.`)
+  return quoteForWindowsShell(file)
+}
+
+export async function runUpdateInvocation(
+  invocation: UpdateInvocation,
+  silent: boolean,
+  options: RunUpdateOptions = {}
+): Promise<void> {
+  const platform = options.platform ?? process.platform
+  const command = await resolveUpdateCommand(invocation.command, platform, options.env)
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(invocation.command, invocation.args, {
+    const child = spawn(command, invocation.args, {
+      cwd: options.homeDirectory ?? os.homedir(),
       shell: invocation.shell,
       stdio: silent ? ['ignore', 'ignore', 'pipe'] : 'inherit',
       windowsHide: true

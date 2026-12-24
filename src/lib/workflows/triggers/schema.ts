@@ -15,6 +15,7 @@ import { validateHttpUrl, validateHttpsUrl, validateTextForWhiteLabel } from '..
 import {
   isWorkflowSecretReference,
   WORKFLOW_ENV_REFERENCE,
+  WORKFLOW_ENV_REFERENCE_SYNTAX,
   WORKFLOW_REMOTE_REFERENCE,
   workflowHeaderRequiresReference
 } from '../shared/secret-references.js'
@@ -75,7 +76,9 @@ function validateHeaders(value: unknown, path: string, errors: string[]): void {
     }
     const looksLikeReference = headerValue.startsWith('${') || headerValue.endsWith('}')
     if (looksLikeReference && !isWorkflowSecretReference(headerValue)) {
-      errors.push(`${headerPath} must use "${WORKFLOW_REMOTE_REFERENCE}" or "\${env:VARIABLE_NAME}" reference syntax.`)
+      errors.push(
+        `${headerPath} must use "${WORKFLOW_REMOTE_REFERENCE}" or "${WORKFLOW_ENV_REFERENCE_SYNTAX}" reference syntax (only GHL_* environment variables resolve).`
+      )
     }
     if (
       workflowHeaderRequiresReference(name) &&

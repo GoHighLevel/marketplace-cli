@@ -33,7 +33,7 @@ const validManifest = {
             type: 'API' as const,
             method: 'POST' as const,
             url: 'https://example.com/workflow-action',
-            headers: { Authorization: '${env:ACTION_TOKEN}' },
+            headers: { Authorization: '${env:GHL_ACTION_TOKEN}' },
             pauseExecution: false
           },
           payloadCustomizationType: 'default' as const,
@@ -257,7 +257,7 @@ describe('workflow action manifest validation', () => {
 
   it('rejects invalid HTTP header names without emitting raw control characters', () => {
     const invalid = structuredClone(validManifest) as any
-    invalid.actions[0].versions[0].executionConfig.headers['Bad\nHeader'] = '${env:ACTION_TOKEN}'
+    invalid.actions[0].versions[0].executionConfig.headers['Bad\nHeader'] = '${env:GHL_ACTION_TOKEN}'
 
     const errors = validateWorkflowActionsManifest(invalid)
     expect(errors).toEqual(expect.arrayContaining([expect.stringMatching(/Bad\\nHeader.*valid HTTP header name/)]))

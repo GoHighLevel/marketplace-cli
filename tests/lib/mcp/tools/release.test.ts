@@ -6,11 +6,12 @@ import type { CliConfig } from '../../../../src/lib/config/environment.js'
 import { createMcpServer } from '../../../../src/lib/mcp/server.js'
 import { releaseToolset } from '../../../../src/lib/mcp/tools/release.js'
 import { completeAppVersion } from '../../../helpers/app-files.js'
-import { connectClient, textOf } from '../../../helpers/mcp-client.js'
+import { type ConfirmingUser, connectClient, textOf } from '../../../helpers/mcp-client.js'
 import { API, portalConfig, routePortal, signIn } from '../../../helpers/portal.js'
 
 let config: CliConfig
 let client: Client
+let user: ConfirmingUser
 
 const draft = completeAppVersion({ private: true })
 function appRoutes(versions: Array<Record<string, string>>, extra: Record<string, unknown> = {}) {
@@ -30,10 +31,15 @@ function appRoutes(versions: Array<Record<string, string>>, extra: Record<string
 const release = (args: Record<string, unknown>) =>
   client.callTool({ name: 'release-app', arguments: { appId: 'app-1', ...args } })
 
+async function connect(withUser?: ConfirmingUser): Promise<Client> {
+  return connectClient(createMcpServer({ version: '1.0.0', toolsets: [releaseToolset(config)] }), withUser)
+}
+
 beforeEach(async () => {
   config = await portalConfig()
   await signIn(config)
-  client = await connectClient(createMcpServer({ version: '1.0.0', toolsets: [releaseToolset(config)] }))
+  user = { answer: 'accept', questions: [] }
+  client = await connect(user)
 })
 
 afterEach(async () => {
@@ -54,6 +60,7 @@ describe('release-app', () => {
     expect(textOf(await release({ action: 'publish' }))).toBe(
       'Published "Acme CRM" 1.0.0; it is live for new installs.'
     )
+    expect(user.questions).toEqual(['Publish "Acme CRM" as version 1.0.0? It goes live for new installs.'])
     const publish = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(JSON.parse(String(publish?.[1]?.body))).toEqual({
       newVersion: '1.0.0',
@@ -99,6 +106,7 @@ describe('release-app', () => {
     expect(textOf(await release({ action: 'withdraw' }))).toBe(
       'Withdrew "Acme CRM" 2.0.0 from review; it is a draft again.'
     )
+    expect(user.questions).toEqual(['Withdraw "Acme CRM" 2.0.0 from review?'])
     expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   })
 
@@ -127,6 +135,31 @@ describe('release-app', () => {
     expect(textOf(await release({ action: 'create-draft' }))).toBe(
       'Created draft version-3 from live 2.0.0. pull-app with version version-3 edits it locally.'
     )
+    /* Deprecation asks; a draft changes nothing users see, so it does not. */
+    expect(user.questions).toEqual([expect.stringMatching(/^Schedule deprecation of "Acme CRM" 1\.0\.0 on 2999-01-01/)])
+  })
+
+  it('fails closed when the user declines or the client cannot ask', async () => {
+    const fetch = routePortal(
+      appRoutes([{ _id: 'version-1', version: 'draft', status: 'draft' }], {
+        [`POST ${API}/app/app-1/versions/version-1/publish`]: {}
+      })
+    )
+    vi.stubGlobal('fetch', fetch)
+
+    user.answer = 'decline'
+    expect(textOf(await release({ action: 'publish' }))).toBe('DECLINED: The user declined, so nothing was published.')
+    user.answer = 'cancel'
+    expect(textOf(await release({ action: 'publish' }))).toBe(
+      'CONFIRMATION_REQUIRED: The approval dialog was closed without an answer, so nothing was published. Ask the user to approve it in an interactive session, or to run `ghl app publish`.'
+    )
+
+    await client.close()
+    client = await connect()
+    expect(textOf(await release({ action: 'publish' }))).toBe(
+      "CONFIRMATION_REQUIRED: This needs the user's direct approval, which this client cannot ask for, so nothing was published. The user can run `ghl app publish` instead."
+    )
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   })
 
   it('explains what withdraw and deprecate need before acting', async () => {

@@ -205,8 +205,8 @@ describe('external auth service', () => {
 
   it('treats environment and remote secret markers as equivalent after push verification', () => {
     const left = {
-      oauth2: { clientSecret: '${env:PROVIDER_SECRET}' },
-      requestConfig: { headers: [{ key: 'Authorization', value: '${env:PROVIDER_HEADER}' }] }
+      oauth2: { clientSecret: '${env:GHL_PROVIDER_SECRET}' },
+      requestConfig: { headers: [{ key: 'Authorization', value: '${env:GHL_PROVIDER_HEADER}' }] }
     }
     const right = {
       oauth2: { clientSecret: '${remote}' },

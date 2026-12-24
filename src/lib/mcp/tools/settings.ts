@@ -18,7 +18,7 @@ import { CodedError, errorMessage } from '../../shared/errors.js'
 import { absolutePath, appId, required } from '../inputs.js'
 import { portalClient } from '../portal.js'
 import { oneLine } from '../text.js'
-import { defineTool, textResult, type Toolset } from '../tool.js'
+import { defineTool, requireConfirmation, textResult, type ToolContext, type Toolset } from '../tool.js'
 import { mediaFile } from './app-overview.js'
 
 const PORTAL_WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } as const
@@ -113,9 +113,13 @@ function mediaNow(context: AppContext): string {
   return `Media now: logo ${logoUrl ? mediaFile(logoUrl) : 'none'}; ${agency} agency and ${subAccount} sub-account screenshot(s).`
 }
 
+function appName(context: AppContext): string {
+  return `"${oneLine(context.version.name ?? context.selected.name ?? context.selected.appId, 100)}"`
+}
+
 /* Everything is validated before the first change, because a deletion
    cannot be undone if a later upload would fail. */
-async function updateMedia(config: CliConfig, request: MediaRequest): Promise<string> {
+async function updateMedia(config: CliConfig, request: MediaRequest, confirm: ToolContext['confirm']): Promise<string> {
   const uploads = uploadsOf(request)
   if (uploads.length === 0 && !request.remove) {
     throw new CodedError('INVALID_INPUT', 'Pass logo, screenshots, or remove.')
@@ -125,6 +129,13 @@ async function updateMedia(config: CliConfig, request: MediaRequest): Promise<st
   const location = request.remove ? locateAttachedMedia(context, urls) : undefined
   const projected = location ? withoutMedia(context, location) : context
   for (const upload of uploads) await validateMediaUpload(projected, upload)
+  if (location) {
+    await requireConfirmation(
+      confirm,
+      `Delete ${fileNames(urls)} from ${appName(context)}? Deleted media cannot be restored.`,
+      { outcome: 'no media was changed', alternative: 'run `ghl app media delete`' }
+    )
+  }
 
   const done: string[] = []
   try {
@@ -143,7 +154,11 @@ async function updateMedia(config: CliConfig, request: MediaRequest): Promise<st
   return [...done, mediaNow(context), WORKSPACE_NOTE].join('\n')
 }
 
-async function manageClientKeys(config: CliConfig, request: KeysRequest): Promise<string> {
+async function manageClientKeys(
+  config: CliConfig,
+  request: KeysRequest,
+  confirm: ToolContext['confirm']
+): Promise<string> {
   if (request.action === 'create') {
     const name = required(request.name, 'create needs a key name.')
     const id = await createClientKeyInLedger(await loadTargetContext(await portalClient(config), config, request), name)
@@ -152,6 +167,12 @@ async function manageClientKeys(config: CliConfig, request: KeysRequest): Promis
   const keyId = required(request.keyId, `${request.action} needs the keyId from get-app.`)
   const context = await loadTargetContext(await portalClient(config), config, request)
   if (request.action === 'delete') {
+    requireClientKey(context.version, keyId)
+    await requireConfirmation(
+      confirm,
+      `Delete client key ${oneLine(keyId, 128)} of ${appName(context)}? Integrations using it stop working.`,
+      { outcome: 'the key was not deleted', alternative: 'run `ghl app keys delete`' }
+    )
     const ledgerUpdated = await deleteClientKeyAndSecret(context, keyId)
     return `Deleted client key ${keyId}; integrations using it stop working.${ledgerUpdated ? '' : ' The local secrets ledger could not be updated.'}`
   }
@@ -173,7 +194,7 @@ export function settingsToolset(config: CliConfig): Toolset {
           'Uploads an image as the app logo, adds screenshot images to the agency or sub-account profile, and deletes attached media, in one call. Applies to the portal directly.',
         input: mediaInput,
         annotations: PORTAL_WRITE,
-        run: async request => textResult(await updateMedia(config, request))
+        run: async (request, { confirm }) => textResult(await updateMedia(config, request, confirm))
       }),
       defineTool({
         name: 'manage-client-keys',
@@ -182,7 +203,7 @@ export function settingsToolset(config: CliConfig): Toolset {
           'Creates an OAuth client key (its secret goes to the local secrets ledger, never to this conversation), deletes a key, or makes a key the default for the app.',
         input: keysInput,
         annotations: PORTAL_WRITE,
-        run: async request => textResult(await manageClientKeys(config, request))
+        run: async (request, { confirm }) => textResult(await manageClientKeys(config, request, confirm))
       })
     ]
   }

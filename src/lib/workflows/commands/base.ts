@@ -31,10 +31,6 @@ export abstract class WorkflowResourceCommand<
     return { quiet: this.jsonEnabled() }
   }
 
-  protected get interactive(): boolean {
-    return process.stdin.isTTY === true && !this.jsonEnabled()
-  }
-
   protected loadSyncContext(directory: string, options?: WorkflowSyncContextOptions) {
     return loadWorkflowSyncContext(this.resource, directory, options)
   }

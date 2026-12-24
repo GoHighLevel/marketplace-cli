@@ -20,6 +20,7 @@ describe('exchangeCodeForTokens', () => {
       accessToken: 'jwt'
     })
     expect(fetchMock.mock.calls[0][1].headers['ghl-cli-verision']).toBe(packageVersion)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) })
   })
 
   it('validates and maps the account selected during browser authorization', async () => {

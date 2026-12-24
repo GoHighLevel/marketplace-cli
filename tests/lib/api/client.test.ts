@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiClient } from '../../../src/lib/api/client.js'
+import { REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from '../../../src/lib/api/request-defaults.js'
 import { normalizeUploadResponse } from '../../../src/lib/api/normalizers/uploads.js'
 import { findAppItemById } from '../../../src/lib/app/context.js'
 import { type CliConfig } from '../../../src/lib/config/environment.js'
@@ -41,6 +42,45 @@ afterEach(async () => {
 })
 
 describe('ApiClient', () => {
+  it('explains a timed-out or redirected request instead of reporting the network down', async () => {
+    await saveProfile(dir, 'default', { accessToken: validJwt, refreshToken: 'mrt', teamId: 'team1' })
+    const timedOut = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    const redirected = Object.assign(new TypeError('fetch failed'), { cause: new Error('unexpected redirect') })
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(timedOut)
+      .mockRejectedValueOnce(timedOut)
+      .mockRejectedValueOnce(redirected)
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new ApiClient(config)
+    await client.init()
+
+    await expect(client.request('/app')).rejects.toThrow('The request to https://api.test timed out after 30 seconds.')
+    await expect(client.request('/app', { method: 'POST', body: {} })).rejects.toThrow(
+      'The request to https://api.test timed out after 30 seconds. The portal may have applied it anyway; check before retrying.'
+    )
+    await expect(client.request('/clients', { baseUrl: config.oauthUrl })).rejects.toThrow(
+      'https://oauth.test redirected the request, which the CLI refuses for requests that carry your login token. Check the GHL_OAUTH_URL setting.'
+    )
+    await expect(client.request('/app')).rejects.toThrow(
+      'Cannot reach https://api.test. Check your network connection or the GHL_API_URL setting.'
+    )
+  })
+
+  it('gives file uploads a longer timeout than other requests', async () => {
+    await saveProfile(dir, 'default', { accessToken: validJwt, refreshToken: 'mrt', teamId: 'team1' })
+    const timeouts = vi.spyOn(AbortSignal, 'timeout')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({})))
+    const client = new ApiClient(config)
+    await client.init()
+
+    await client.request('/app')
+    expect(timeouts).toHaveBeenLastCalledWith(REQUEST_TIMEOUT_MS)
+    await client.uploadFiles('app-1', new FormData()).catch(() => undefined)
+    expect(timeouts).toHaveBeenLastCalledWith(UPLOAD_TIMEOUT_MS)
+  })
+
   it('fails init when not logged in', async () => {
     const client = new ApiClient(config)
     await expect(client.init()).rejects.toThrow(/ghl login/)
@@ -59,6 +99,7 @@ describe('ApiClient', () => {
     const result = await client.listApps({})
 
     expect(result.totalCount).toBe(1)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) })
     const [teamsUrl, teamsInit] = fetchMock.mock.calls[0]
     expect(String(teamsUrl)).toBe('https://api.test/marketplace/users/teams')
     expect(teamsInit.headers.authorization).toBe(`Bearer ${validJwt}`)

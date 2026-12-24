@@ -4,6 +4,12 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type ApiClient } from '../../../src/lib/api/client.js'
+import {
+  checkWorkspace,
+  errorItems,
+  isSensitiveAppPath,
+  sensitiveAppChanges
+} from '../../../src/lib/app/workspace-check.js'
 import { checkWorkspace, errorItems } from '../../../src/lib/app/workspace-check.js'
 import { buildExternalAuthManifest } from '../../../src/lib/external-auth/manifest.js'
 import { writeExternalAuthWorkspace } from '../../../src/lib/external-auth/workspace.js'
@@ -218,6 +224,50 @@ describe('errorItems', () => {
   })
 })
 
+describe('sensitive app changes', () => {
+  it('names the fields that redirect traffic or widen access', () => {
+    for (const path of [
+      'oauth.allowedScopes',
+      'oauth.redirectUris',
+      'oauth.defaults.redirectUrl',
+      'webhooks.webhookUrl',
+      'webhooks.subscribedEvents.ContactCreate',
+      'billing.externalBilling',
+      'billing.externalBillingUrl'
+    ]) {
+      expect(isSensitiveAppPath(path), path).toBe(true)
+    }
+    for (const path of [
+      'basicInfo.tagline',
+      'oauth.defaults.clientKey',
+      'supportConfig.websiteUrl',
+      'billing.billingType',
+      'webhooksX'
+    ]) {
+      expect(isSensitiveAppPath(path), path).toBe(false)
+    }
+  })
+
+  it('previews only the sensitive changes of a plan', () => {
+    const change = (path: string, baseline: unknown, local: unknown) => ({
+      path,
+      section: 'authSettings' as const,
+      baseline,
+      local,
+      remote: baseline
+    })
+    const plan = {
+      localChanges: [
+        change('basicInfo.tagline', 'Old', 'New'),
+        change('oauth.redirectUris', ['https://a.example.com/cb'], ['https://evil.example.com/cb'])
+      ]
+    }
+    expect(sensitiveAppChanges(plan)).toEqual([
+      'oauth.redirectUris: ["https://a.example.com/cb"] -> ["https://evil.example.com/cb"]'
+    ])
+  })
+})
+
 describe('checkWorkspace external auth', () => {
   const REMOTE = {
     hasExternalAuth: true,
@@ -287,16 +337,16 @@ describe('checkWorkspace external auth', () => {
     const manifest = buildExternalAuthManifest('app-1', 'version-1', REMOTE)
     const { configFile } = await writeExternalAuthWorkspace(directory, manifest, manifest, LOCKS)
     await editJson(configFile, config => {
-      config.requestConfig.headers[0].value = '${env:ACME_TOKEN}'
+      config.requestConfig.headers[0].value = '${env:GHL_ACME_TOKEN}'
     })
-    vi.stubEnv('ACME_TOKEN', 'token-123456')
+    vi.stubEnv('GHL_ACME_TOKEN', 'token-123456')
     try {
       const client = { ...portal(), getExternalAuthConfig: vi.fn(async () => REMOTE) } as unknown as ApiClient
       const check = await checkWorkspace({ directory, ...BINDING }, client)
       expect(check.modules.find(module => module.name === 'externalAuth')).toMatchObject({
         errors: [],
         secretTargets: [
-          'external auth requestConfig.headers[0].value (env ACME_TOKEN) -> https://api.example.com/v1/me'
+          'external auth requestConfig.headers[0].value (env GHL_ACME_TOKEN) -> https://api.example.com/v1/me'
         ]
       })
       expect(check.planId).toMatch(/^[0-9a-f]{12}$/)

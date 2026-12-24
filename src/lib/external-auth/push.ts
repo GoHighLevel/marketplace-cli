@@ -3,7 +3,7 @@ import { errorMessage } from '../shared/errors.js'
 import { externalAuthPlanError, type ExternalAuthSyncContext, loadExternalAuthSyncContext } from './command-context.js'
 import { prepareExternalAuthUpdateBody } from './manifest.js'
 import { externalAuthManifestsEquivalent, fetchExternalAuthSnapshot, resolveExternalAuthLocks } from './service.js'
-import { externalAuthChangeDetails, externalAuthOperations } from './sync.js'
+import { externalAuthChangeDetails, externalAuthOperations, externalAuthSecretTargets } from './sync.js'
 import { type ExternalAuthWorkspaceResult, writeExternalAuthWorkspace } from './workspace.js'
 
 export interface ExternalAuthPushPlan {
@@ -12,6 +12,8 @@ export interface ExternalAuthPushPlan {
   operations: string[]
   // `path: before -> after` for each local change, for review before the push.
   changeDetails: string[]
+  // The `${env:GHL_*}` values the push sends, with where the portal delivers them.
+  secretTargets: string[]
 }
 
 export interface ExternalAuthPushOutcome {
@@ -30,12 +32,13 @@ export async function planExternalAuthPush(directory: string, client?: ApiClient
   return {
     context,
     operations: externalAuthOperations(context.plan),
-    changeDetails: externalAuthChangeDetails(baseline, context.local.manifest, context.plan.localChanges)
+    changeDetails: externalAuthChangeDetails(baseline, context.local.manifest, context.plan.localChanges),
+    secretTargets: externalAuthSecretTargets(context.local.manifest, context.plan.localChanges)
   }
 }
 
 /* Sends the planned configuration, verifies the portal holds it, and rewrites
-   the file and baseline from the portal. `${env:NAME}` references are resolved
+   the file and baseline from the portal. `${env:GHL_NAME}` references are resolved
    from the environment here, at push time, and never written to disk. */
 export async function applyExternalAuthPush(context: ExternalAuthSyncContext): Promise<ExternalAuthPushOutcome> {
   const { client, appId, versionId, plan } = context

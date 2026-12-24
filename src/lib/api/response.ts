@@ -1,3 +1,4 @@
+import { isTimeoutError } from './request-defaults.js'
 import { CodedError } from '../shared/errors.js'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -11,6 +12,16 @@ export function sanitizeTerminalText(value: string, maxLength = 500): string {
     .replace(/[\u0000-\u001F\u007F-\u009F]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .slice(0, maxLength)
+}
+
+/* Like sanitizeTerminalText, but keeps line breaks and indentation so
+   multi-line validation reports stay readable. */
+export function sanitizeTerminalLines(value: string, maxLength = 20_000): string {
+  return value
+    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?/g, '')
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]+/g, ' ')
     .slice(0, maxLength)
 }
 /* eslint-enable no-control-regex */
@@ -44,7 +55,8 @@ export async function readApiResponse(response: Response, options: ResponseOptio
   let text = ''
   try {
     text = await response.text()
-  } catch {
+  } catch (error) {
+    if (isTimeoutError(error)) throw error
     if (response.ok) throw new Error(`${options.responseLabel} response could not be read (${response.status}).`)
   }
   if (!response.ok) {

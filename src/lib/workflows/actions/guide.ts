@@ -202,7 +202,7 @@ These values ask HighLevel to load options from its own modules. The catalogue i
   "fetchOptions": {
     "url": "https://api.example.com/options",
     "queryParams": { "active": true },
-    "headers": { "Authorization": "\${env:OPTIONS_TOKEN}" }
+    "headers": { "Authorization": "\${env:GHL_OPTIONS_TOKEN}" }
   }
 }
 \`\`\`
@@ -421,7 +421,7 @@ ghl app actions test calculate_score --input-file ./test-input.json --location L
 - \`--input\` and \`--input-file\` are mutually exclusive and must contain a JSON object keyed by input \`field\`.
 - The CLI injects predefined branches as the reserved \`inputData.data.branches\` value so branch-selection code receives production-equivalent metadata.
 - \`--location\` is optional. Provide an installed location ID when code/API execution needs location context or external-auth values.
-- The command validates local JSON, prepares JavaScript or type-checks and transpiles TypeScript first, resolves \`\${remote}\` and \`\${env:NAME}\` headers, then calls the portal \`/run-code-test\` endpoint.
+- The command validates local JSON, prepares JavaScript or type-checks and transpiles TypeScript first, resolves \`\${remote}\` and \`\${env:GHL_NAME}\` headers, then calls the portal \`/run-code-test\` endpoint.
 - API tests call the configured external endpoint and can have real side effects. Use a dedicated test URL and test credentials.
 - A failed runner response exits non-zero. CODE output must be an object or array; successful output and console logs are printed, or returned structurally with \`--json\`.
 
@@ -523,7 +523,7 @@ Inputs join a group using \`group\`; \`groupDivider\` requests an input-level di
 
 Never commit credentials. Header values use:
 
-- \`\${env:VARIABLE_NAME}\`: resolve a new value from the process environment during push or test.
+- \`\${env:GHL_VARIABLE_NAME}\`: resolve a new value from the process environment during push or test. Only variables named \`GHL_*\` resolve, so a workspace file cannot read other secrets of your environment; push and test list every secret sent to a new destination and ask before sending it.
 - \`\${remote}\`: preserve the current portal value after pull. It is invalid on a new action because no remote secret exists.
 
 Credential-like header names such as Authorization and API-key headers must use one of these references. Standard content negotiation headers can remain literal. Secret values are hydrated only in memory and are never written back to generated JSON.

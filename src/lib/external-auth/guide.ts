@@ -18,13 +18,13 @@ The manifest covers the portal's three-step flow: authentication type selection,
 
 ## Secrets
 
-Never put credentials in this file. OAuth client IDs and client secrets must use \`\${env:NAME}\` for a value read from the environment at push time, or \`\${remote}\` to preserve the current portal value. Pull replaces credential and secret-bearing values with \`\${remote}\`; neither this file nor \`.ghl/external-auth-state.json\` stores decrypted credentials.
+Never put credentials in this file. OAuth client IDs and client secrets must use \`\${env:GHL_NAME}\` for a value read from the environment at push time (only variables named GHL_* resolve), or \`\${remote}\` to preserve the current portal value. Pull replaces credential and secret-bearing values with \`\${remote}\`; neither this file nor \`.ghl/external-auth-state.json\` stores decrypted credentials.
 
-\`\${env:NAME}\` is accepted only in secret-bearing positions: OAuth client credentials, password-type field defaults, and headers, parameters, or body entries whose key names a token, secret, password, authorization, or API key. Set the variable where the push runs (your shell for \`ghl\`, or the MCP server's \`env\` in the client configuration); the push lists every variable and the host it reaches before anything is sent.
+\`\${env:GHL_NAME}\` is accepted only in secret-bearing positions: OAuth client credentials, password-type field defaults, and headers, parameters, or body entries whose key names a token, secret, password, authorization, or API key. Set the variable where the push runs (your shell for \`ghl\`, or the MCP server's \`env\` in the client configuration); the push lists every variable and the host it reaches before anything is sent.
 
 ## Requests and templates
 
-Every request has \`url\`, \`method\`, \`urlParams\`, \`headers\`, and \`body\`. URLs must target public HTTP(S) hosts. Supported provider templates include \`{{userData.fieldKey}}\` (a value the installer entered), \`{{externalApp.clientId}}\`, \`{{externalApp.clientSecret}}\`, \`{{externalApp.scope}}\`, and \`{{bundle.*}}\` values the portal supplies during OAuth: \`state\`, \`redirectUrl\`, \`code\`, \`accessToken\`, and \`refreshToken\`. Every \`userData\` reference must match a configured field. Keys such as \`Authorization\`, \`X-Api-Key\`, or \`client_secret\` must hold a \`{{template}}\`, \`\${env:NAME}\`, or \`\${remote}\` value, never a literal. Up to three fields; a field \`key\` starts with a letter and uses letters, numbers, dots, underscores, or hyphens.
+Every request has \`url\`, \`method\`, \`urlParams\`, \`headers\`, and \`body\`. URLs must target public HTTP(S) hosts. Supported provider templates include \`{{userData.fieldKey}}\` (a value the installer entered), \`{{externalApp.clientId}}\`, \`{{externalApp.clientSecret}}\`, \`{{externalApp.scope}}\`, and \`{{bundle.*}}\` values the portal supplies during OAuth: \`state\`, \`redirectUrl\`, \`code\`, \`accessToken\`, and \`refreshToken\`. Every \`userData\` reference must match a configured field. Keys such as \`Authorization\`, \`X-Api-Key\`, or \`client_secret\` must hold a \`{{template}}\`, \`\${env:GHL_NAME}\`, or \`\${remote}\` value, never a literal. Up to three fields; a field \`key\` starts with a letter and uses letters, numbers, dots, underscores, or hyphens.
 
 Basic authentication supports up to three installation fields and optional Who Am I account mapping. OAuth 2 supports authorization, access-token, refresh-token, long-lived-token, test, user-info, PKCE, global or region-specific redirect URIs, scopes, multi-auth, and Code Mode configuration. A Code Mode step with \`enabled: true\` replaces its corresponding form request.
 
@@ -84,8 +84,8 @@ OAuth 2 (authorization code): the portal adds \`{{bundle.state}}\` and \`{{bundl
   "capabilities": { "hasWhoAmIApi": false, "multiAuthEnabled": false },
   "oauth2": {
     "externalAppName": "Example",
-    "clientId": "\${env:EXAMPLE_CLIENT_ID}",
-    "clientSecret": "\${env:EXAMPLE_CLIENT_SECRET}",
+    "clientId": "\${env:GHL_EXAMPLE_CLIENT_ID}",
+    "clientSecret": "\${env:GHL_EXAMPLE_CLIENT_SECRET}",
     "scopes": "read write",
     "pkceEnabled": false,
     "singleRedirectUriEnabled": false,

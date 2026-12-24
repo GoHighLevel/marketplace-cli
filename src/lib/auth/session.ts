@@ -1,5 +1,6 @@
 import { type CliConfig } from '../config/environment.js'
 import { isRecord, readApiResponse } from '../api/response.js'
+import { secureRequestInit } from '../api/request-defaults.js'
 import { CLI_VERSION_HEADERS } from '../api/version-header.js'
 import { CodedError } from '../shared/errors.js'
 import { loadCredentials, saveProfile, type StoredProfile } from './token-store.js'
@@ -81,7 +82,8 @@ async function exchangeRefreshToken(config: CliConfig, name: string, profile: St
         source: 'DEVELOPER_WEB_USER',
         version: '2021-07-28'
       },
-      body: JSON.stringify({ refreshToken: profile.refreshToken })
+      body: JSON.stringify({ refreshToken: profile.refreshToken }),
+      ...secureRequestInit()
     })
   } catch {
     throw new Error(`Cannot reach ${new URL(config.oauthUrl).origin} to refresh the session.`)
