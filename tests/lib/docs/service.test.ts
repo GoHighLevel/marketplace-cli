@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { DocsService } from '../../../src/lib/docs/service.js'
-import { API_INDEX, DOCS, docsRoutes, GUIDES, routeFetch, SCOPES_PAGE } from '../../helpers/docs-fetch.js'
+import { API_INDEX, API_VERSIONS, DOCS, docsRoutes, GUIDES, routeFetch, SCOPES_PAGE } from '../../helpers/docs-fetch.js'
 
 const HOUR = 60 * 60 * 1000
 let cacheDir: string
@@ -63,6 +63,7 @@ describe('DocsService.search', () => {
     let online = false
     const routes = docsRoutes()
     const fetch = routeFetch({
+      [API_VERSIONS]: () => (online ? routes[API_VERSIONS] : failNetwork()),
       [API_INDEX]: () => (online ? routes[API_INDEX] : failNetwork()),
       [GUIDES]: () => (online ? routes[GUIDES] : failNetwork())
     })
@@ -83,6 +84,7 @@ describe('DocsService.search', () => {
     let broken = false
     const routes = docsRoutes()
     const fetch = routeFetch({
+      [API_VERSIONS]: () => (broken ? { status: 500 } : routes[API_VERSIONS]),
       [API_INDEX]: () => (broken ? { status: 500 } : routes[API_INDEX]),
       [GUIDES]: () => (broken ? { status: 500 } : routes[GUIDES])
     })
@@ -95,6 +97,21 @@ describe('DocsService.search', () => {
       stale: true,
       results: [{ url: expect.stringContaining('/Authorization/Scopes.md') }]
     })
+  })
+
+  it('searches the latest API version by default and an older one on request', async () => {
+    const docs = service(routeFetch(docsRoutes()))
+    const latest = await docs.search({ query: 'PUT /contacts/{contactId}', limit: 5, kind: 'api' })
+    const older = await docs.search({ query: 'PUT /contacts/{contactId}', limit: 5, kind: 'api', version: 'v3' })
+
+    expect(latest.results.map(result => result.method)).not.toContain('PUT')
+    expect(older.results[0]).toMatchObject({ method: 'PUT', url: `${DOCS}/v3/ghl/contacts/update-contact.md` })
+  })
+
+  it('names the published versions when an unknown one is requested', async () => {
+    await expect(
+      service(routeFetch(docsRoutes())).search({ query: 'contacts', limit: 1, version: 'v9' })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT', message: expect.stringContaining('v4, v3, 2021-07-28') })
   })
 
   it('stops before ranking when the request was cancelled', async () => {
@@ -131,7 +148,7 @@ describe('DocsService.fetchPages', () => {
 
     expect(page.url).toBe(createContact)
     expect(page.content).toMatch(/^### Create Contact\nPOST \/contacts\/[\s\S]*Scopes: contacts\.write$/)
-    expect(downloads(fetch, '/llms/v3/contacts.md')).toBe(1)
+    expect(downloads(fetch, '/llms/v4/contacts.md')).toBe(1)
     expect(downloads(fetch, '/create-contact.md')).toBe(0)
   })
 
@@ -182,6 +199,27 @@ describe('DocsService.fetchPages', () => {
 
     const pages = await read(docs, ['/contacts/{contactId}', 'GET /contacts/abc123'])
     expect(pages.map(page => page.url)).toEqual([`${DOCS}/ghl/contacts/get-contact.md`])
+  })
+
+  it('answers a request line from the newest older version when the latest dropped it, and says so', async () => {
+    const [page] = await read(service(routeFetch(docsRoutes())), ['PUT /contacts/{contactId}'])
+    expect(page).toMatchObject({
+      url: `${DOCS}/v3/ghl/contacts/update-contact.md`,
+      note: expect.stringMatching(/^Not in v4, the latest version; this is the v3 reference\./)
+    })
+    expect(page.content).toMatch(/^### Update Contact\nPUT /)
+  })
+
+  it('reads request lines and compact references of the requested version only', async () => {
+    const docs = service(routeFetch(docsRoutes()))
+    const request = { startIndex: 0, maxLength: 30_000 }
+    const [page] = await docs.fetchPages({ ...request, pages: ['GET /contacts/{contactId}'], version: 'v3' })
+
+    expect(page.url).toBe(`${DOCS}/v3/ghl/contacts/get-contact.md`)
+    expect(page.note).toBeUndefined()
+    await expect(
+      docs.fetchPages({ ...request, pages: ['PUT /contacts/{contactId}'], version: 'v4' })
+    ).rejects.toMatchObject({ code: 'ENDPOINT_NOT_FOUND' })
   })
 
   it('reports unresolvable pages in place and fails only when every page fails', async () => {

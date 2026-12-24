@@ -18,6 +18,7 @@ const LIBRARY_DIRECTORY = path.join(ROOT_DIRECTORY, 'src/lib')
 const LIBRARY_TEST_DIRECTORY = path.join(ROOT_DIRECTORY, 'tests/lib')
 const EXPECTED_DOMAINS = [
   'api',
+  'api-migration',
   'app',
   'auth',
   'billing',
@@ -33,6 +34,7 @@ const EXPECTED_DOMAINS = [
 
 const DOMAIN_FILENAME_RULES = [
   { directory: 'api', redundantPrefixes: ['api'] },
+  { directory: 'api-migration', redundantPrefixes: ['api-migration', 'migration'] },
   { directory: 'app', redundantPrefixes: ['app'] },
   { directory: 'auth', redundantPrefixes: ['auth'] },
   { directory: 'billing', redundantPrefixes: ['billing'] },

@@ -6,10 +6,16 @@ const DOCS_PATH_PREFIX = '/docs/'
 const MAX_URL_LENGTH = 2048
 const MAX_ANCHOR_LENGTH = 200
 
-/* LLM-oriented indexes published with the docs build: the API index links
-   every endpoint page and the guides file inlines every guide page. */
-export const API_INDEX_URL = `${DOCS_ORIGIN}/docs/llms/v3/llms.txt`
+/* LLM-oriented indexes published with the docs build: the versions index
+   links one API index per version, each API index links every endpoint page,
+   and the guides file inlines every guide page. */
+export const API_VERSIONS_URL = `${DOCS_ORIGIN}/docs/llms.txt`
+export const MIGRATION_GUIDE_URL = `${DOCS_ORIGIN}/docs/migration-guide.md`
 export const GUIDES_URL = `${DOCS_ORIGIN}/docs/llms/guides.txt`
+
+export function apiIndexUrl(version: string): string {
+  return `${DOCS_ORIGIN}/docs/llms/${version}/llms.txt`
+}
 
 export interface DocLocation {
   /* Canonical Markdown URL without a fragment. */
