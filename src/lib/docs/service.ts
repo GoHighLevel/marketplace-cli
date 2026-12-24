@@ -1,5 +1,5 @@
 import { CodedError, codedErrorText } from '../shared/errors.js'
-import { isFresh, loadCachedText } from './cache.js'
+import { type CachedText, isFresh, loadCachedText } from './cache.js'
 import { type DocEntry, type DocKind, parseApiIndex, parseGuides } from './catalog.js'
 import { cliDocEntries, cliDocText, isCliDocUrl, resolveCliDocUrl } from './cli-guides.js'
 import { downloadDocText } from './download.js'
@@ -22,7 +22,9 @@ import {
   type SearchIndex,
   searchIndex
 } from './search.js'
-import { API_INDEX_URL, type DocLocation, formatDocUrl, GUIDES_URL, resolveDocUrl } from './source.js'
+import { type Reloadable, ReloadableValue } from './reloadable.js'
+import { API_VERSIONS_URL, apiIndexUrl, type DocLocation, formatDocUrl, GUIDES_URL, resolveDocUrl } from './source.js'
+import { type ApiVersions, assertPublished, endpointPageVersion, isEndpointPage, parseApiVersions } from './versions.js'
 
 /* Request bounds, enforced here as well as in the tool schemas, so no caller
    can make one request do unbounded work. */
@@ -61,6 +63,8 @@ export interface DocSearchQuery {
   query: string
   limit: number
   kind?: DocKind
+  /* API version to search; the latest when omitted. */
+  version?: string
 }
 
 export interface DocSearchResult {
@@ -88,15 +92,19 @@ export interface DocPagesRequest {
   startIndex: number
   /* Character budget shared by every requested page. */
   maxLength: number
+  /* API version that request lines refer to; the latest when omitted. */
+  version?: string
 }
 
-interface LoadedIndex {
+interface LoadedVersions extends Reloadable, ApiVersions {}
+
+interface LoadedIndex extends Reloadable {
   index: SearchIndex
+  /* The API endpoints among the indexed entries. */
+  endpoints: readonly DocEntry[]
   /* Endpoint page URL -> its service's compact reference URL. */
   references: ReadonlyMap<string, string>
   fetchedAt: number
-  loadedAt: number
-  stale: boolean
 }
 
 interface CachedPage {
@@ -105,12 +113,11 @@ interface CachedPage {
 }
 
 /* One page to read, or why a requested page could not be resolved. */
-type PageTarget = { location: DocLocation } | { input: string; error: unknown }
+type PageTarget = { location: DocLocation; note?: string } | { input: string; error: unknown }
 
 type PageResult = PageContent | { input: string; error: unknown }
 
 const DEFAULT_INDEX_MAX_AGE_MS = 6 * 60 * 60 * 1000
-const STALE_INDEX_RETRY_MS = 5 * 60 * 1000
 const PAGE_CACHE_TTL_MS = 5 * 60 * 1000
 const PAGE_CACHE_SIZE = 16
 const PAGE_MAX_BYTES = 2 * 1024 * 1024
@@ -152,14 +159,33 @@ function endpointLabel(entry: DocEntry): string {
    built from the published LLM indexes, cached on disk between processes and
    in memory for the life of this instance. */
 export class DocsService {
-  private loading?: Promise<LoadedIndex>
+  private readonly versions: ReloadableValue<LoadedVersions>
+  private readonly indexes = new Map<string, ReloadableValue<LoadedIndex>>()
   private readonly pages = new Map<string, CachedPage>()
 
-  constructor(private readonly options: DocsServiceOptions) {}
+  constructor(private readonly options: DocsServiceOptions) {
+    this.versions = this.reloadable(() => this.buildVersions())
+  }
+
+  /* The documented API versions, newest first. */
+  async apiVersions(): Promise<ApiVersions> {
+    const { latest, published } = await this.versions.get()
+    return { latest, published }
+  }
+
+  /* Every documented endpoint of one API version. */
+  async apiEndpoints(version: string): Promise<readonly DocEntry[]> {
+    return (await this.loadIndex(version)).endpoints
+  }
+
+  /* The published Markdown of one docs page. */
+  async readPage(url: string): Promise<string> {
+    return this.pageText(resolveDocUrl(url).url)
+  }
 
   async search(request: DocSearchQuery, signal?: AbortSignal): Promise<DocSearchResponse> {
     assertSearchQuery(request)
-    const loaded = await this.loadIndex()
+    const loaded = await this.loadIndex(request.version)
     signal?.throwIfAborted()
     const outcome = searchIndex(loaded.index, request.query, { limit: request.limit, kind: request.kind })
     return {
@@ -176,7 +202,7 @@ export class DocsService {
      answers; only a batch where every page fails is an error. */
   async fetchPages(request: DocPagesRequest, signal?: AbortSignal): Promise<DocPage[]> {
     assertPagesRequest(request)
-    const targets = await this.resolveTargets(request.pages)
+    const targets = await this.resolveTargets(request.pages, request.version)
     if (request.startIndex > 0 && targets.length > 1) {
       throw new CodedError('INVALID_INPUT', 'startIndex continues one truncated page; pass only that page.')
     }
@@ -197,11 +223,11 @@ export class DocsService {
     )
   }
 
-  private async resolveTargets(inputs: readonly string[]): Promise<PageTarget[]> {
+  private async resolveTargets(inputs: readonly string[], version?: string): Promise<PageTarget[]> {
     const resolved = await Promise.all(
       inputs.map(async (input): Promise<PageTarget[]> => {
         try {
-          return (await this.resolvePage(input)).map(location => ({ location }))
+          return await this.resolvePage(input, version)
         } catch (error) {
           return [{ input, error }]
         }
@@ -213,7 +239,8 @@ export class DocsService {
   private async readTarget(target: PageTarget): Promise<PageResult> {
     if (isFailure(target)) return target
     try {
-      return await this.pageContent(target.location)
+      const content = await this.pageContent(target.location)
+      return target.note ? { ...content, note: target.note } : content
     } catch (error) {
       return { input: formatDocUrl(target.location), error }
     }
@@ -221,14 +248,28 @@ export class DocsService {
 
   /* An endpoint request line resolves to every documented page it names, so
      a known endpoint needs no search first. */
-  private async resolvePage(input: string): Promise<DocLocation[]> {
-    if (isCliDocUrl(input)) return [resolveCliDocUrl(input)]
+  private async resolvePage(input: string, version?: string): Promise<PageTarget[]> {
+    if (isCliDocUrl(input)) return [{ location: resolveCliDocUrl(input) }]
     const endpoint = parseEndpointReference(input)
-    if (!endpoint) return [resolveDocUrl(input)]
-    const { index } = await this.loadIndex()
+    if (!endpoint) return [{ location: resolveDocUrl(input) }]
+    const { index } = await this.loadIndex(version)
     const matches = findEndpoints(index, endpoint)
-    if (matches.length === 0) throw this.endpointNotFound(index, input, endpoint)
-    return matches.map(entry => ({ url: entry.url }))
+    if (matches.length > 0) return matches.map(entry => ({ location: { url: entry.url } }))
+    const older = version ? [] : await this.olderEndpointPages(endpoint)
+    if (older.length === 0) throw this.endpointNotFound(index, input, endpoint)
+    return older
+  }
+
+  /* Code written for an earlier version names endpoints the latest one no
+     longer has: answer from the newest version that does, and say so. */
+  private async olderEndpointPages(endpoint: EndpointTarget): Promise<PageTarget[]> {
+    const { latest, published } = await this.versions.get()
+    for (const version of published.filter(candidate => candidate !== latest)) {
+      const matches = findEndpoints((await this.loadIndex(version)).index, endpoint)
+      const note = `Not in ${latest}, the latest version; this is the ${version} reference. plan-api-migration finds its replacement.`
+      if (matches.length > 0) return matches.map(entry => ({ location: { url: entry.url }, note }))
+    }
+    return []
   }
 
   private endpointNotFound(index: SearchIndex, input: string, endpoint: EndpointTarget): CodedError {
@@ -248,7 +289,7 @@ export class DocsService {
   private async pageContent(location: DocLocation): Promise<PageContent> {
     const local = cliDocText(location.url)
     if (local !== undefined) return selectPageContent(location, local)
-    const reference = location.anchor ? undefined : (await this.endpointReferences()).get(location.url)
+    const reference = location.anchor ? undefined : await this.endpointReference(location.url)
     if (reference) {
       const section = compactEndpointSection(await this.pageText(reference), location.url)
       if (section) return { url: location.url, text: section }
@@ -256,10 +297,16 @@ export class DocsService {
     return selectPageContent(location, await this.pageText(location.url))
   }
 
-  /* Without an index the endpoint page itself is still a correct answer. */
-  private async endpointReferences(): Promise<ReadonlyMap<string, string>> {
-    const loaded = await this.loadIndex().catch(() => undefined)
-    return loaded?.references ?? new Map()
+  /* The compact reference that documents an endpoint page. Without an index
+     the endpoint page itself is still a correct answer. */
+  private async endpointReference(url: string): Promise<string | undefined> {
+    if (!isEndpointPage(url)) return undefined
+    try {
+      const version = endpointPageVersion(url, await this.versions.get())
+      return version ? (await this.loadIndex(version)).references.get(url) : undefined
+    } catch {
+      return undefined
+    }
   }
 
   private now(): number {
@@ -270,56 +317,44 @@ export class DocsService {
     return this.options.indexMaxAgeMs ?? DEFAULT_INDEX_MAX_AGE_MS
   }
 
-  /* Expiry runs from the in-memory load, not the documents' age, so an
-     offline fallback retries the network occasionally instead of on every
-     search. */
-  private isCurrent(loaded: LoadedIndex): boolean {
-    const lifetime = loaded.stale ? Math.min(STALE_INDEX_RETRY_MS, this.maxAge()) : this.maxAge()
-    return isFresh(loaded.loadedAt, this.now(), lifetime)
+  private reloadable<Value extends Reloadable>(build: () => Promise<Value>): ReloadableValue<Value> {
+    return new ReloadableValue({ build, now: () => this.now(), maxAgeMs: this.maxAge() })
   }
 
-  /* Concurrent searches share one load; a failed first load is retried next
-     time and an expired index is rebuilt from the (revalidated) disk cache. */
-  private async loadIndex(): Promise<LoadedIndex> {
-    const current = this.loading
-    const previous = current ? await current.catch(() => undefined) : undefined
-    if (previous && this.isCurrent(previous)) return previous
-    if (current && this.loading !== current) return this.loadIndex()
+  private async loadIndex(requested?: string): Promise<LoadedIndex> {
+    const versions = await this.versions.get()
+    const version = requested ?? versions.latest
+    assertPublished(version, versions)
+    const existing = this.indexes.get(version)
+    const index = existing ?? this.reloadable(() => this.buildIndex(version))
+    if (!existing) this.indexes.set(version, index)
+    return index.get()
+  }
 
-    const next = this.rebuildIndex(previous)
-    this.loading = next
-    next.catch(() => {
-      if (this.loading === next) this.loading = undefined
+  private loadText(url: string): Promise<CachedText> {
+    return loadCachedText(url, {
+      cacheDir: this.options.cacheDir,
+      maxAgeMs: this.maxAge(),
+      userAgent: this.options.userAgent,
+      fetch: this.options.fetch,
+      now: this.options.now
     })
-    return next
   }
 
-  /* A failed rebuild keeps serving the last good index, marked stale. */
-  private async rebuildIndex(previous: LoadedIndex | undefined): Promise<LoadedIndex> {
-    try {
-      return await this.buildIndex()
-    } catch (error) {
-      if (!previous) throw error
-      return { ...previous, loadedAt: this.now(), stale: true }
-    }
+  private async buildVersions(): Promise<LoadedVersions> {
+    const { text, stale } = await this.loadText(API_VERSIONS_URL)
+    return { ...parseApiVersions(text), stale, loadedAt: this.now() }
   }
 
-  private async buildIndex(): Promise<LoadedIndex> {
-    const load = (url: string) =>
-      loadCachedText(url, {
-        cacheDir: this.options.cacheDir,
-        maxAgeMs: this.maxAge(),
-        userAgent: this.options.userAgent,
-        fetch: this.options.fetch,
-        now: this.options.now
-      })
-    const [api, guides] = await Promise.all([load(API_INDEX_URL), load(GUIDES_URL)])
-    const published = [...parseGuides(guides.text), ...parseApiIndex(api.text)]
+  private async buildIndex(version: string): Promise<LoadedIndex> {
+    const [api, guides] = await Promise.all([this.loadText(apiIndexUrl(version)), this.loadText(GUIDES_URL)])
+    const endpoints = parseApiIndex(api.text)
+    const published = [...parseGuides(guides.text), ...endpoints]
     if (published.length === 0) throw new CodedError('DOCS_UNAVAILABLE', 'The documentation index is empty.')
-    const entries = [...published, ...cliDocEntries()]
     return {
-      index: buildSearchIndex(entries),
-      references: new Map(entries.flatMap(entry => (entry.reference ? [[entry.url, entry.reference] as const] : []))),
+      index: buildSearchIndex([...published, ...cliDocEntries()]),
+      endpoints,
+      references: new Map(endpoints.flatMap(entry => (entry.reference ? [[entry.url, entry.reference] as const] : []))),
       fetchedAt: Math.min(api.fetchedAt, guides.fetchedAt),
       loadedAt: this.now(),
       stale: api.stale || guides.stale
